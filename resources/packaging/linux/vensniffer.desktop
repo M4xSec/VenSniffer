@@ -2,7 +2,7 @@
 Version=1.0
 Type=Application
 Name=VenSniffer
-Comment=VenSniffer by Venexy: futuristic real-time network traffic monitor
+Comment=Real-time network traffic monitor and intrusion detector
 Categories=Network;Utility;
 Icon=vensniffer
 Exec=/usr/bin/vensniffer

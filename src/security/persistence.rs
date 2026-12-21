@@ -200,7 +200,7 @@ impl Ctx {
                 Category::Persistence,
                 format!("Recently modified {kind} entry"),
                 format!(
-                    "{} was modified {days} day(s) ago — confirm you made this change",
+                    "{} was modified {days} day(s) ago - confirm you made this change",
                     path.display()
                 ),
                 mitre,
@@ -681,7 +681,7 @@ fn check_temp_programs(ctx: &mut Ctx, temp_dirs: &[PathBuf]) {
 /// Programs run automatically on system events: udev device rules (`RUN+=`), login banner
 /// scripts (`update-motd.d`), package manager hooks (APT `*-Invoke`), network change scripts
 /// (`NetworkManager` dispatcher) and `SysV` init scripts. Attackers hide persistence in all of them
-/// (Elastic Security Labs, "Linux Detection Engineering — persistence mechanisms").
+/// (Elastic Security Labs, "Linux Detection Engineering - persistence mechanisms").
 fn check_event_hooks(ctx: &mut Ctx, etc: &Path) {
     // udev rules
     for file in ctx.list(&etc.join("udev/rules.d")) {
@@ -822,7 +822,7 @@ fn check_packages(ctx: &mut Ctx, proc_root: &Path, dpkg_info: &Path) {
             Category::Integrity,
             "Running program in a system directory that no package installed",
             format!(
-                "{path} runs from a system directory but does not belong to any installed package — fine if you installed it by hand"
+                "{path} runs from a system directory but does not belong to any installed package - fine if you installed it by hand"
             ),
             "T1036.005",
             None,
@@ -868,7 +868,7 @@ fn check_auth_log(ctx: &mut Ctx, log_dir: &Path) {
             Category::Network,
             "SSH password guessing (brute force)",
             format!(
-                "{} address(es) failed {BRUTE_FORCE_ATTEMPTS}+ SSH logins: {}{} — disable password logins or use fail2ban",
+                "{} address(es) failed {BRUTE_FORCE_ATTEMPTS}+ SSH logins: {}{} - disable password logins or use fail2ban",
                 sources.len(),
                 top.join("; "),
                 if sources.len() > 5 { "; …" } else { "" }
@@ -894,7 +894,7 @@ fn check_auth_log(ctx: &mut Ctx, log_dir: &Path) {
                 Category::Network,
                 "SSH login succeeded from an address that was guessing passwords",
                 format!(
-                    "{} logged in as {} at {} ({}) after {failed_before} failed attempts from the same address — change the password and check what the session did",
+                    "{} logged in as {} at {} ({}) after {failed_before} failed attempts from the same address - change the password and check what the session did",
                     login.from, login.user, login.time, login.method
                 ),
                 "T1110.001",
@@ -955,7 +955,7 @@ fn check_kernel(ctx: &mut Ctx, proc_root: &Path) {
             Category::Integrity,
             "Out-of-tree or unsigned kernel modules loaded",
             format!(
-                "{} — expected for proprietary drivers (e.g. NVIDIA, VirtualBox); anything else may be a kernel rootkit",
+                "{} - expected for proprietary drivers (e.g. NVIDIA, VirtualBox); anything else may be a kernel rootkit",
                 tainted.join(", ")
             ),
             "T1547.006",

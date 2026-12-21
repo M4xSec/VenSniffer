@@ -21,7 +21,10 @@ Depends: ${shlibs:Depends}, ${misc:Depends}, libcap2-bin, ca-certificates,
  libx11-6, libx11-xcb1,
  libxcursor1, libxi6, libxrandr2
 Recommends: xdg-desktop-portal, libvulkan1, libgl1, libegl1
-Description: comfortably monitor your network traffic
+Description: real-time network traffic monitor and intrusion detector
  VenSniffer provides a graphical overview of network traffic, including
  bandwidth usage, connections, protocols, remote hosts and programs.
  It supports packet capture, filtering, notifications and traffic export.
+ It also watches processes, sockets and autostart locations for signs of
+ compromise, such as reverse shells, fileless payloads and persistence
+ hooks, and maps each finding to a MITRE ATT&CK technique.

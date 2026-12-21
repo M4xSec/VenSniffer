@@ -257,7 +257,7 @@ fn either_name_in(p: &ProcessInfo, list: &[&str]) -> bool {
 
 fn describe(p: &ProcessInfo) -> String {
     format!(
-        "{} (pid {}, user {}) — {}",
+        "{} (pid {}, user {}) - {}",
         p.name,
         p.pid,
         p.user,
@@ -311,7 +311,7 @@ pub fn evaluate(snap: &SystemSnapshot, hot_scans: &HashMap<u32, u32>) -> Vec<Fin
             Category::Network,
             "Remote login session open",
             format!(
-                "{} is logged in on {} from {} — check it is you or someone you expect",
+                "{} is logged in on {} from {} - check it is you or someone you expect",
                 session.user,
                 session.line,
                 session
@@ -350,14 +350,14 @@ fn process_rules(snap: &SystemSnapshot, p: &ProcessInfo, out: &mut Vec<Finding>)
             (true, _) => (
                 Severity::Low,
                 format!(
-                    "{} runs {exe}, which was deleted or replaced on disk after it started (system path: most likely a package upgrade — restart it)",
+                    "{} runs {exe}, which was deleted or replaced on disk after it started (system path: most likely a package upgrade - restart it)",
                     describe(p)
                 ),
             ),
             (false, true) => (
                 Severity::Medium,
                 format!(
-                    "{} runs an older copy of {exe}: the file was replaced after the process started, as a rebuild or self-update does — restart it to run the current file",
+                    "{} runs an older copy of {exe}: the file was replaced after the process started, as a rebuild or self-update does - restart it to run the current file",
                     describe(p)
                 ),
             ),
@@ -630,7 +630,7 @@ fn preload_rules(snap: &SystemSnapshot, out: &mut Vec<Finding>) {
             Category::Process,
             "Library injected via dynamic linker preload",
             format!(
-                "{lib} is preloaded into {} process(es): {}; rootkits and credential stealers inject this way — dismiss if you installed it",
+                "{lib} is preloaded into {} process(es): {}; rootkits and credential stealers inject this way - dismiss if you installed it",
                 procs.len(),
                 truncate(&names.join(", "), 200)
             ),
@@ -678,7 +678,7 @@ fn capture_rules(snap: &SystemSnapshot, out: &mut Vec<Finding>) {
             Category::Network,
             title,
             format!(
-                "{} holds a {} socket for {}{}: it sees traffic below TCP/UDP, as sniffers and \"magic packet\" backdoors (BPFDoor) do — fine if it is a capture or network tool you use",
+                "{} holds a {} socket for {}{}: it sees traffic below TCP/UDP, as sniffers and \"magic packet\" backdoors (BPFDoor) do - fine if it is a capture or network tool you use",
                 describe(owner),
                 match ls.kind {
                     LinkKind::Packet => "packet-capture",
@@ -730,7 +730,7 @@ fn network_rules(snap: &SystemSnapshot, out: &mut Vec<Finding>) {
                     Category::Network,
                     if tor {
                         format!(
-                            "Connection to port {} (Tor relay — hides where traffic goes)",
+                            "Connection to port {} (Tor relay - hides where traffic goes)",
                             s.remote.port()
                         )
                     } else {
@@ -754,7 +754,7 @@ fn network_rules(snap: &SystemSnapshot, out: &mut Vec<Finding>) {
                     Severity::High,
                     Category::Network,
                     format!("Listening on backdoor port {}", s.local.port()),
-                    format!("{who} accepts connections on {} — a default port of common backdoors and C2 listeners", s.local),
+                    format!("{who} accepts connections on {} - a default port of common backdoors and C2 listeners", s.local),
                     "T1571",
                     owner.map(|p| p.pid),
                 ));

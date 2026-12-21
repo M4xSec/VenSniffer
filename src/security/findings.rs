@@ -110,7 +110,7 @@ impl Finding {
 
     /// One-line description used by the timeline
     pub fn summary(&self) -> String {
-        format!("{} — {}", self.title, self.detail)
+        format!("{} - {}", self.title, self.detail)
     }
 }
 
@@ -136,9 +136,9 @@ impl Verdict {
     pub fn headline(self) -> &'static str {
         match self {
             Verdict::Clean => "No indicators of compromise found",
-            Verdict::MinorAnomalies => "Minor anomalies — review when convenient",
-            Verdict::Suspicious => "Suspicious activity — investigate now",
-            Verdict::LikelyCompromised => "Likely compromised — act immediately",
+            Verdict::MinorAnomalies => "Minor anomalies - review when convenient",
+            Verdict::Suspicious => "Suspicious activity - investigate now",
+            Verdict::LikelyCompromised => "Likely compromised - act immediately",
         }
     }
 }

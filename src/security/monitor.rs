@@ -654,7 +654,7 @@ impl SecurityMonitor {
             for ls in &snap.link_sockets {
                 let _ = writeln!(
                     md,
-                    "- {:?} socket, {} — {}",
+                    "- {:?} socket, {} - {}",
                     ls.kind,
                     ls.protocol_label(),
                     snap.link_owner(ls).map_or_else(
@@ -771,7 +771,7 @@ impl SecurityMonitor {
                     (
                         p.pid,
                         format!(
-                            "Process started: {} (pid {}, user {}) — {}",
+                            "Process started: {} (pid {}, user {}) - {}",
                             p.name,
                             p.pid,
                             p.user,
@@ -882,7 +882,7 @@ impl SecurityMonitor {
                 );
                 self.push_event(
                     Severity::Low,
-                    format!("New listening port {k} — {who}"),
+                    format!("New listening port {k} - {who}"),
                     pid,
                 );
             }
@@ -1150,7 +1150,7 @@ mod tests {
         assert!(
             texts
                 .iter()
-                .any(|t| t.starts_with("New listening port TCP 0.0.0.0:8081 — x (pid 20)"))
+                .any(|t| t.starts_with("New listening port TCP 0.0.0.0:8081 - x (pid 20)"))
         );
         assert_eq!(m.verdict(), Verdict::Suspicious);
         assert_eq!(m.alarm_count(), 1);

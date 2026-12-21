@@ -30,7 +30,7 @@ impl Program {
     }
 
     /// Name plus the part of the path that tells it apart from another program with the same
-    /// name: the executable's file name when it differs from the name (`claude · 2.1.340`),
+    /// name: the executable's file name when it differs from the name (`tool · 2.1.340`),
     /// otherwise its directory (`firefox-bin · /snap/firefox/7084/usr/lib/firefox`)
     pub fn disambiguated(&self) -> String {
         match self {

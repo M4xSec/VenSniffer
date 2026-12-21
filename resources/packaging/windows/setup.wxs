@@ -18,7 +18,7 @@
     >
         <Package Id="*"
             Keywords="Installer"
-            Description="Application to comfortably monitor your network traffic"
+            Description="Real-time network traffic monitor and intrusion detector"
             Manufacturer="Venexy"
             InstallerVersion="450"
             Languages="1033"
@@ -72,7 +72,7 @@
                         <Shortcut
                             Id="ApplicationStartMenuShortcut"
                             Name="VenSniffer"
-                            Description="Application to comfortably monitor your network traffic"
+                            Description="Real-time network traffic monitor and intrusion detector"
                             Target="[APPLICATIONFOLDER]vensniffer.exe"
                             WorkingDirectory="APPLICATIONFOLDER"
                         />
@@ -94,7 +94,7 @@
                     <Shortcut
                         Id="ApplicationDesktopShortcut"
                         Name="VenSniffer"
-                        Description="Application to comfortably monitor your network traffic"
+                        Description="Real-time network traffic monitor and intrusion detector"
                         Target="[APPLICATIONFOLDER]vensniffer.exe"
                         WorkingDirectory="APPLICATIONFOLDER"
                     />

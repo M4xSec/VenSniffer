@@ -208,7 +208,7 @@ fn visibility_line<'a>(snap: &SystemSnapshot) -> Text<'a, StyleType> {
     } else {
         (
             format!(
-                "Visibility: {readable}/{total} processes fully inspected — run VenSniffer as root (or grant cap_sys_ptrace,cap_dac_read_search) to see sockets and details of other users' processes"
+                "Visibility: {readable}/{total} processes fully inspected - run VenSniffer as root (or grant cap_sys_ptrace,cap_dac_read_search) to see sockets and details of other users' processes"
             ),
             TextType::Outgoing,
         )
@@ -217,7 +217,15 @@ fn visibility_line<'a>(snap: &SystemSnapshot) -> Text<'a, StyleType> {
 }
 
 fn process_label(p: Option<&ProcessInfo>) -> String {
-    p.map_or_else(|| "—".to_string(), |p| format!("{} ({})", p.name, p.pid))
+    p.map_or_else(|| "-".to_string(), |p| format!("{} ({})", p.name, p.pid))
+}
+
+/// Total CPU in percent of all cores. Per-process values are in percent of one core. The sum of
+/// an empty iterator is -0.0 in Rust, which would print as "-0%" on the first scan
+fn total_cpu_percent(per_process: impl Iterator<Item = f32>, cores: usize) -> f32 {
+    #[allow(clippy::cast_precision_loss)]
+    let total = per_process.sum::<f32>() / cores.max(1) as f32;
+    total.abs()
 }
 
 fn human_kb(kb: u64) -> String {
@@ -598,7 +606,7 @@ pub fn connections_page(sniffer: &Sniffer) -> Container<'_, Message, StyleType> 
     }
     let shown = Text::new(if rows.len() > MAX_ROWS {
         format!(
-            "Showing {MAX_ROWS} of {} matching sockets — refine the filters to see the rest",
+            "Showing {MAX_ROWS} of {} matching sockets - refine the filters to see the rest",
             rows.len()
         )
     } else {
@@ -650,7 +658,7 @@ fn link_sockets_view<'a>(
         let flag = owner.and_then(|p| flagged.get(&p.pid)).copied();
         let verdict = match (owner, flag) {
             (None, _) => "owner not visible with current privileges".to_string(),
-            (Some(_), Some(sev)) => format!("flagged ({}) — see Threats", sev.label()),
+            (Some(_), Some(sev)) => format!("flagged ({}) - see Threats", sev.label()),
             (Some(_), None) => "expected for this program".to_string(),
         };
         let row = Row::new()
@@ -850,8 +858,7 @@ pub fn processes_page(sniffer: &Sniffer) -> Container<'_, Message, StyleType> {
     let with_net = socket_counts.len();
     // per-process figures are in percent of one core; the total is shown against all cores
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    #[allow(clippy::cast_precision_loss)]
-    let total_cpu: f32 = mon.cpu.values().sum::<f32>() / cores as f32;
+    let total_cpu = total_cpu_percent(mon.cpu.values().copied(), cores);
     let summary = Text::new(format!(
         "{user_procs} processes ({} kernel threads)   {} users   {with_net} with network sockets   {} flagged   CPU {total_cpu:.0}% of {cores} cores   RAM {}",
         snap.processes.len() - user_procs,
@@ -1039,7 +1046,7 @@ pub fn processes_page(sniffer: &Sniffer) -> Container<'_, Message, StyleType> {
     }
     let shown = Text::new(if rows.len() > MAX_ROWS {
         format!(
-            "Showing {MAX_ROWS} of {} processes — refine the filters",
+            "Showing {MAX_ROWS} of {} processes - refine the filters",
             rows.len()
         )
     } else {
@@ -1220,7 +1227,7 @@ fn process_details<'a>(
                 .push(
                     button(
                         Text::new(format!(
-                            "{} (pid {}) — can read and change this process's memory",
+                            "{} (pid {}) - can read and change this process's memory",
                             tracer.map_or("?", |t| t.name.as_str()),
                             p.tracer_pid
                         ))
@@ -1433,7 +1440,7 @@ fn process_details<'a>(
             kids_col = kids_col.push(
                 button(
                     Text::new(clip(
-                        &format!("{} ({}) — {}", k.name, k.pid, k.cmdline_str()),
+                        &format!("{} ({}) - {}", k.name, k.pid, k.cmdline_str()),
                         70,
                     ))
                     .size(SMALL),
@@ -1993,6 +2000,22 @@ mod tests {
     use super::*;
     use crate::security::monitor::ConnFilter;
     use crate::security::sockets::SockState;
+
+    #[test]
+    fn test_total_cpu_percent_never_prints_negative_zero() {
+        assert_eq!(
+            format!("{:.0}", total_cpu_percent(std::iter::empty(), 8)),
+            "0"
+        );
+        assert_eq!(
+            format!("{:.0}", total_cpu_percent([50.0, 30.0].into_iter(), 4)),
+            "20"
+        );
+        assert_eq!(
+            format!("{:.0}", total_cpu_percent([10.0].into_iter(), 0)),
+            "10"
+        );
+    }
 
     fn sock(inode: u64, local: &str, remote: &str, dir: SockDir, state: SockState) -> SocketEntry {
         SocketEntry {

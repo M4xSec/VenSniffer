@@ -69,7 +69,7 @@ fn chip(
             )
             .push(value),
     )
-    .padding([3, 7])
+    .padding([3, 5])
     .class(ContainerType::Hud)
 }
 
@@ -151,7 +151,7 @@ fn refresh_control<'a>(target: RefreshTarget, refresh_ms: u32) -> Tooltip<'a, Me
                         .size(FONT_SIZE_FOOTER - 1.0)
                         .class(TextType::Dimmed),
                 )
-                .push(refresh_slider(target, refresh_ms, 72.0))
+                .push(refresh_slider(target, refresh_ms, 60.0))
                 .push(
                     Text::new(format!("{refresh_ms} ms"))
                         .size(FONT_SIZE_FOOTER)
@@ -159,7 +159,7 @@ fn refresh_control<'a>(target: RefreshTarget, refresh_ms: u32) -> Tooltip<'a, Me
                         .width(FONT_SIZE_FOOTER * 0.5 * 7.0 + 2.0),
                 ),
         )
-        .padding([3, 7])
+        .padding([3, 5])
         .class(ContainerType::Hud),
         Text::new(format!(
             "Refresh rate of the {}: {}  (drag right for faster updates)",
@@ -250,7 +250,7 @@ pub fn hud(sniffer: &Sniffer) -> Option<Container<'_, Message, StyleType>> {
     };
 
     let mut row = Row::new()
-        .spacing(6)
+        .spacing(4)
         .align_y(Alignment::Center)
         .push(chip(
             "SRC",

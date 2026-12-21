@@ -1,7 +1,7 @@
 [package]
 name = "vensniffer"
 version = "1.6.0"
-description = "VenSniffer by Venexy: futuristic real-time network traffic monitor"
+description = "Real-time network traffic monitor and Linux intrusion detector"
 readme = "README.md"
 keywords = ["filter", "network", "packet", "sniffer", "gui"]
 categories = ["visualization", "gui", "network-programming"]

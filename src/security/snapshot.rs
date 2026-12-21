@@ -67,7 +67,7 @@ impl SystemSnapshot {
     /// Interface a packet socket is bound to ("all interfaces" for index 0)
     pub fn iface_label(&self, socket: &LinkSocket) -> String {
         match socket.kind {
-            crate::security::sockets::LinkKind::Raw => "—".to_string(),
+            crate::security::sockets::LinkKind::Raw => "-".to_string(),
             crate::security::sockets::LinkKind::Packet if socket.iface == 0 => {
                 "all interfaces".to_string()
             }
