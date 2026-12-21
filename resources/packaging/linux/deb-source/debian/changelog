@@ -1,0 +1,5 @@
+vensniffer (1.6.0-1) unstable; urgency=medium
+
+  * VenSniffer 1.6.0: neon UI, live telemetry strip, adjustable real-time refresh rate.
+
+ -- Venexy <predator0x300@gmail.com>  Mon, 21 Dec 2026 12:00:00 +0000

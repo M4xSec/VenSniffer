@@ -1,0 +1,37 @@
+.TH VENSNIFFER 1 "2026-11-16" "VenSniffer 1.6.0" "User Commands"
+.SH NAME
+vensniffer \- comfortably monitor network traffic
+.SH SYNOPSIS
+.B vensniffer
+.RI [ options ]
+.SH DESCRIPTION
+VenSniffer provides a graphical overview of network traffic, including bandwidth usage, connections, protocols, remote hosts and programs.
+.SH OPTIONS
+.TP
+.BR \-a ", " \-\-adapter " [NAME]"
+Start capturing packets from the supplied network adapter. If NAME is omitted, use the configured adapter.
+.TP
+.BR \-c ", " \-\-config-path
+Print the path to the configuration file and exit.
+.TP
+.BR \-r ", " \-\-restore-default
+Restore default settings and exit.
+.TP
+.BR \-h ", " \-\-help
+Print help and exit.
+.TP
+.BR \-V ", " \-\-version
+Print the version and exit.
+.SH EXAMPLES
+.TP
+.B vensniffer
+Open the graphical interface.
+.TP
+.B vensniffer \-\-adapter eth0
+Start capturing on eth0.
+.SH FILES
+Run
+.B vensniffer \-\-config-path
+to find the current user's configuration file.
+.SH NOTES
+The Debian package configures network capabilities on the executable so ordinary users can capture traffic.

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=VenSniffer
+Comment=VenSniffer by Venexy: futuristic real-time network traffic monitor
+Categories=Network;Utility;
+Icon=vensniffer
+Exec=/usr/bin/vensniffer
+StartupWMClass=vensniffer
+Terminal=false
+Keywords=traffic;inspect;monitor;internet;network;
