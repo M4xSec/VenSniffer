@@ -116,7 +116,22 @@ pub struct Conf {
     /// Seconds of traffic shown by the overview chart (30, 60 or 300; 0 = the default, 30)
     #[serde(default, deserialize_with = "deserialize_or_default")]
     pub chart_window_secs: u32,
+    /// Whole packets are not kept for the Packets page
+    #[serde(default, deserialize_with = "deserialize_or_default")]
+    pub packets_off: bool,
+    /// Megabytes of packets kept (0 = the default, 256)
+    #[serde(default, deserialize_with = "deserialize_or_default")]
+    pub packets_limit_mb: u32,
+    /// Packet filters the user saved
+    #[serde(default, deserialize_with = "deserialize_or_default")]
+    pub packets_filters: Vec<String>,
+    /// TLS key log file used to decrypt the user's own traffic
+    #[serde(default, deserialize_with = "deserialize_or_default")]
+    pub packets_keylog: String,
 }
+
+/// Memory for packets when the user never changed it
+pub const DEFAULT_PACKETS_MB: u32 = 256;
 
 impl Conf {
     pub(crate) const FILE_NAME: &'static str = "conf";
@@ -163,6 +178,10 @@ impl Conf {
 
         if !crate::chart::types::traffic_chart::CHART_WINDOWS.contains(&self.chart_window_secs) {
             self.chart_window_secs = 0;
+        }
+
+        if self.packets_limit_mb != 0 {
+            self.packets_limit_mb = self.packets_limit_mb.clamp(64, 2048);
         }
 
         // sanitize window parameters

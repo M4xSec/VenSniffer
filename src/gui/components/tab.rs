@@ -45,6 +45,7 @@ pub fn get_pages_tabs<'a>(active: RunningPage, sniffer: &Sniffer) -> Row<'a, Mes
         let unread = match page {
             RunningPage::Notifications => Some(unread_notifications),
             RunningPage::Threats => Some(threat_alarms),
+            RunningPage::Packets => Some(sniffer.packets.alarms()),
             _ => None,
         };
         tabs = tabs.push(new_page_tab(*page, active, language, unread));

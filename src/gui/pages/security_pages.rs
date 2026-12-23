@@ -602,7 +602,23 @@ pub fn connections_page(sniffer: &Sniffer) -> Container<'_, Message, StyleType> 
         if let Some(p) = owner {
             b = b.on_press(sec(SecurityMessage::InspectProcess(p.pid)));
         }
-        table = table.push(b);
+        let mut line = Row::new().align_y(Alignment::Center).push(b);
+        if s.direction != SockDir::Listening {
+            let port = s.local.port();
+            let l4 = if s.proto == Proto::Tcp { "tcp" } else { "udp" };
+            line = line.push(
+                button(Text::new("Packets").size(SMALL))
+                    .padding([0, 7])
+                    .class(ButtonType::BorderedRound)
+                    .on_press(Message::Packets(
+                        crate::packets::state::PacketsMessage::Jump(format!(
+                            "ip.addr == {} && {l4}.port == {port}",
+                            crate::packets::owners::plain(s.remote.ip())
+                        )),
+                    )),
+            );
+        }
+        table = table.push(line);
     }
     let shown = Text::new(if rows.len() > MAX_ROWS {
         format!(
@@ -1315,6 +1331,26 @@ fn process_details<'a>(
         }
     }
 
+    col = col.push(
+        Row::new()
+            .spacing(6)
+            .align_y(Alignment::Center)
+            .push(
+                Text::new("Traffic")
+                    .size(SMALL)
+                    .class(TextType::Subtitle)
+                    .width(70),
+            )
+            .push(
+                button(Text::new("Show its packets").size(SMALL))
+                    .padding([1, 7])
+                    .class(ButtonType::BorderedRound)
+                    .on_press(Message::Packets(
+                        crate::packets::state::PacketsMessage::Jump(format!("pid == {}", p.pid)),
+                    )),
+            ),
+    );
+
     // actions
     if let Some(reason) = crate::security::actions::refusal(p.pid, p.kernel_thread) {
         col = col.push(
@@ -1633,6 +1669,35 @@ pub fn threats_page(sniffer: &Sniffer) -> Container<'_, Message, StyleType> {
         } else {
             TextType::Incoming
         }));
+    }
+    let wire = &sniffer.packets.findings;
+    if !wire.is_empty() {
+        let serious = sniffer.packets.alarms();
+        banner_col = banner_col.push(
+            Row::new()
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .push(
+                    Text::new(format!(
+                        "In the network traffic: {} findings, {serious} of them serious",
+                        wire.len()
+                    ))
+                    .size(SMALL)
+                    .class(if serious > 0 {
+                        TextType::Danger
+                    } else {
+                        TextType::Dimmed
+                    }),
+                )
+                .push(
+                    button(Text::new("Open them").size(SMALL))
+                        .padding([1, 7])
+                        .class(ButtonType::BorderedRound)
+                        .on_press(Message::Packets(
+                            crate::packets::state::PacketsMessage::JumpFindings,
+                        )),
+                ),
+        );
     }
     let banner = panel(banner_col);
 

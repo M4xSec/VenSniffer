@@ -126,11 +126,34 @@ fn page_content<'a>(sniffer: &Sniffer, key: &AddressPortPair) -> Container<'a, M
     let col_info = col_info(sniffer, key, val, address_to_lookup);
 
     let content = assemble_widgets(col_info, source_col, dest_col);
+    let mut header_and_content = header_and_content.push(content);
+    if sniffer.packets.engine.is_some() {
+        header_and_content = header_and_content.push(
+            Container::new(
+                button(Text::new("Show packets").size(FONT_SIZE_FOOTER))
+                    .padding([3, 12])
+                    .on_press(Message::Packets(
+                        crate::packets::state::PacketsMessage::Jump(packets_filter(key)),
+                    )),
+            )
+            .center_x(Length::Fill)
+            .padding(5),
+        );
+    }
 
-    Container::new(header_and_content.push(content))
+    Container::new(header_and_content)
         .width(1000)
         .height(500)
         .class(ContainerType::Modal)
+}
+
+/// Filter that shows the packets of a connection, in both directions
+fn packets_filter(key: &AddressPortPair) -> String {
+    let mut f = format!("ip.addr == {} && ip.addr == {}", key.src_ip, key.dst_ip);
+    for port in [key.src_port, key.dst_port].into_iter().flatten() {
+        f = format!("{f} && port == {port}");
+    }
+    f
 }
 
 fn page_header<'a>(

@@ -13,7 +13,10 @@ pub enum TextInputType {
     #[default]
     Standard,
     Badge,
-    // Error,
+    /// The text does not make sense
+    Error,
+    /// The text is in effect
+    Good,
 }
 
 const TEXT_INPUT_BORDER_RADIUS: f32 = 5.0;
@@ -25,8 +28,7 @@ impl TextInputType {
         Style {
             background: Background::Color(match self {
                 TextInputType::Badge => Color::TRANSPARENT,
-                // TextInputType::Error |
-                TextInputType::Standard => Color {
+                TextInputType::Error | TextInputType::Good | TextInputType::Standard => Color {
                     a: ext.alpha_round_borders,
                     ..ext.buttons_color
                 },
@@ -37,7 +39,8 @@ impl TextInputType {
                 color: match self {
                     TextInputType::Badge => Color::TRANSPARENT,
                     TextInputType::Standard => ext.buttons_color,
-                    // TextInputType::Error => ext.red_alert_color,
+                    TextInputType::Error => ext.red_alert_color,
+                    TextInputType::Good => colors.secondary,
                 },
             },
             icon: Color {
@@ -58,10 +61,10 @@ impl TextInputType {
             border: Border {
                 radius: TEXT_INPUT_BORDER_RADIUS.into(),
                 width: BORDER_WIDTH,
-                color: colors.secondary, // match self {
-                                         // TextInputType::Error => ext.red_alert_color,
-                                         //     _ => colors.secondary,
-                                         // },
+                color: match self {
+                    TextInputType::Error => ext.red_alert_color,
+                    _ => colors.secondary,
+                },
             },
             icon: Color {
                 a: ext.alpha_chart_badge,
@@ -110,16 +113,17 @@ impl TextInputType {
         Style {
             background: Background::Color(match self {
                 TextInputType::Badge => Color::TRANSPARENT,
-                // TextInputType::Error |
-                TextInputType::Standard => ext.buttons_color,
+                TextInputType::Error | TextInputType::Good | TextInputType::Standard => {
+                    ext.buttons_color
+                }
             }),
             border: Border {
                 radius: TEXT_INPUT_BORDER_RADIUS.into(),
                 width: BORDER_WIDTH,
-                color: colors.secondary, // match self {
-                                         // TextInputType::Error => ext.red_alert_color,
-                                         //     _ => colors.secondary,
-                                         // },
+                color: match self {
+                    TextInputType::Error => ext.red_alert_color,
+                    _ => colors.secondary,
+                },
             },
             icon: Color {
                 a: ext.alpha_chart_badge,
@@ -137,8 +141,7 @@ impl TextInputType {
         Style {
             background: Background::Color(match self {
                 TextInputType::Badge => Color::TRANSPARENT,
-                // TextInputType::Error |
-                TextInputType::Standard => Color {
+                TextInputType::Error | TextInputType::Good | TextInputType::Standard => Color {
                     a: ext.alpha_round_containers,
                     ..ext.buttons_color
                 },
@@ -148,14 +151,10 @@ impl TextInputType {
                 width: BORDER_WIDTH,
                 color: match self {
                     TextInputType::Badge => Color::TRANSPARENT,
-                    TextInputType::Standard => Color {
+                    _ => Color {
                         a: ext.alpha_round_borders,
                         ..ext.buttons_color
                     },
-                    // TextInputType::Error => Color {
-                    //     a: ext.alpha_round_borders,
-                    //     ..ext.red_alert_color
-                    // },
                 },
             },
             icon: Color {

@@ -250,6 +250,11 @@ pub fn classify(sockets: &mut [SocketEntry]) {
 
 /// Reads and classifies every TCP and UDP socket of the current network namespace
 pub fn scan_sockets(proc_root: &Path) -> Vec<SocketEntry> {
+    scan_protocols(proc_root, &[Proto::Tcp, Proto::Udp])
+}
+
+/// Reads only the tables of some protocols: each one takes the kernel milliseconds to write
+pub fn scan_protocols(proc_root: &Path, protos: &[Proto]) -> Vec<SocketEntry> {
     let mut all = Vec::new();
     for (file, proto) in [
         ("net/tcp", Proto::Tcp),
@@ -257,6 +262,9 @@ pub fn scan_sockets(proc_root: &Path) -> Vec<SocketEntry> {
         ("net/udp", Proto::Udp),
         ("net/udp6", Proto::Udp),
     ] {
+        if !protos.contains(&proto) {
+            continue;
+        }
         if let Ok(content) = fs::read_to_string(proc_root.join(file)) {
             all.extend(parse_table(&content, proto));
         }

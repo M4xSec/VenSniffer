@@ -137,6 +137,8 @@ pub enum Message {
     CopyIp(IpAddr),
     /// Host security monitoring (connections, processes, threats)
     Security(crate::security::monitor::SecurityMessage),
+    /// Packet inspection
+    Packets(crate::packets::state::PacketsMessage),
     /// Start measuring latency for the given remote address
     MeasureLatency(IpAddr),
     /// Latency measurement has completed for the given remote address

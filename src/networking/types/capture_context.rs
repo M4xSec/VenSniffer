@@ -34,12 +34,10 @@ pub enum CaptureError {
 impl CaptureContext {
     pub fn new(source: &CaptureSource, pcap_out_path: Option<&String>, filters: &Filters) -> Self {
         let mut cap_type = match source {
-            CaptureSource::Device(device) => {
-                match CaptureType::from_device(device, pcap_out_path) {
-                    Ok(c) => c,
-                    Err(e) => return Self::Error(e),
-                }
-            }
+            CaptureSource::Device(device) => match CaptureType::from_device(device) {
+                Ok(c) => c,
+                Err(e) => return Self::Error(e),
+            },
             CaptureSource::File(file) => match CaptureType::from_file(file) {
                 Ok(c) => c,
                 Err(e) => return Self::Error(e),
@@ -176,16 +174,14 @@ impl CaptureType {
         }
     }
 
-    fn from_device(device: &MyDevice, pcap_out_path: Option<&String>) -> Result<Self, String> {
+    fn from_device(device: &MyDevice) -> Result<Self, String> {
         let inactive = Capture::from_device(device.to_pcap_device()).map_err(|e| e.to_string())?;
         let cap = inactive
             .promisc(false)
-            .buffer_size(2_000_000) // 2MB buffer -> 10k packets of 200 bytes
-            .snaplen(if pcap_out_path.is_some() {
-                i32::from(u16::MAX)
-            } else {
-                200 // limit stored packets slice dimension (to keep more in the buffer)
-            })
+            .buffer_size(16_000_000) // over 10k full-size packets
+            // whole packets, including the large ones network cards put together: the Packets
+            // page and PCAP exports need them, and what nobody needs is cut right after reading
+            .snaplen(262_144)
             .immediate_mode(false)
             .timeout(10) // keep packet delivery and UI updates real-time even on quiet links
             .open()

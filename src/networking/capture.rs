@@ -29,6 +29,7 @@ use crate::networking::types::host::{Host, HostMessage};
 use crate::networking::types::info_traffic::InfoTraffic;
 use crate::networking::types::ip_blacklist::IpBlacklist;
 use crate::networking::types::traffic_direction::TrafficDirection;
+use crate::packets::engine::Tap;
 use crate::utils::error_logger::{ErrorLogger, Location};
 use crate::utils::formatted_strings::get_domain_from_r_dns;
 
@@ -45,6 +46,7 @@ pub fn spawn_capture_thread(
     filters: Filters,
     tx: Sender<BackendTrafficMessage>,
     freeze_rxs: (Receiver<()>, Receiver<()>),
+    tap: Option<Tap>,
 ) {
     match capture_context {
         CaptureContext::Ipfix(socket) => {
@@ -75,6 +77,7 @@ pub fn spawn_capture_thread(
                         filters,
                         &tx,
                         freeze_rxs,
+                        tap.as_ref(),
                     );
                 })
                 .log_err(location!());

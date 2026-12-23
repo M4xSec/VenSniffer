@@ -10,6 +10,7 @@ use crate::gui::pages::initial_page::initial_page;
 use crate::gui::pages::inspect_page::inspect_page;
 use crate::gui::pages::notifications_page::notifications_page;
 use crate::gui::pages::overview_page::overview_page;
+use crate::gui::pages::packets_page::{menu_overlay, packets_page};
 use crate::gui::pages::security_pages::{connections_page, processes_page, threats_page};
 use crate::gui::pages::settings_general_page::settings_general_page;
 use crate::gui::pages::settings_notifications_page::settings_notifications_page;
@@ -52,6 +53,11 @@ use crate::notifications::notify_and_log::notify_and_log;
 use crate::notifications::types::logged_notification::LoggedNotifications;
 use crate::notifications::types::notifications::{DataNotification, Notification};
 use crate::notifications::types::sound::{Sound, play};
+use crate::packets::engine::Core;
+use crate::packets::owners::plain;
+use crate::packets::proto::Proto;
+use crate::packets::record::SocketOwner;
+use crate::packets::state::{Key as PacketKey, PacketsMessage, PacketsState, remember_pointer};
 use crate::report::get_report_entries::get_searched_entries;
 use crate::report::types::search_parameters::SearchParameters;
 use crate::report::types::sort_type::SortType;
@@ -109,6 +115,8 @@ pub struct Sniffer {
     pub notify_batch: InfoTraffic,
     /// Host security monitor (processes, sockets, compromise indicators)
     pub security: SecurityMonitor,
+    /// Packet inspection
+    pub packets: PacketsState,
     /// Snapshot shown by the chart, the left overview box and the telemetry strip
     pub overview_view: OverviewView,
     /// Refresh clock of `overview_view`
@@ -201,8 +209,19 @@ impl Sniffer {
         let adapters = read_adapters(preview_charts.iter().map(|(d, _)| d.get_name()));
         let mut traffic_chart = TrafficChart::new(style, language, data_repr.data_unit);
         traffic_chart.set_window(conf.chart_window_secs);
+        let packets = PacketsState::new(
+            !conf.packets_off,
+            if conf.packets_limit_mb == 0 {
+                crate::gui::types::conf::DEFAULT_PACKETS_MB
+            } else {
+                conf.packets_limit_mb
+            },
+            conf.packets_filters.clone(),
+            &conf.packets_keylog,
+        );
         Self {
             conf,
+            packets,
             welcome: Some((true, 0)),
             current_capture_rx: (0, None),
             preview_captures_rx: None,
@@ -307,6 +326,58 @@ impl Sniffer {
         }
     }
 
+    /// Keys and refresh of the Packets page
+    fn packets_subscription(&self) -> Subscription<Message> {
+        if self.running_page != Some(RunningPage::Packets)
+            || self.settings_page.is_some()
+            || self.modal.is_some()
+            || self.thumbnail
+        {
+            return Subscription::none();
+        }
+        let keys = iced::event::listen_with(|event, status, _| {
+            let send = |k: PacketKey| Some(Message::Packets(PacketsMessage::Key(k)));
+            match event {
+                iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
+                    remember_pointer(position);
+                    None
+                }
+                Keyboard(Event::KeyPressed { key, modifiers, .. }) => {
+                    match (key.as_ref(), modifiers) {
+                        (Key::Character("f"), Modifiers::COMMAND) => return send(PacketKey::Find),
+                        (Key::Character("m"), Modifiers::COMMAND) => return send(PacketKey::Mark),
+                        (Key::Named(Named::Escape), Modifiers::NONE) => {
+                            return send(PacketKey::Escape);
+                        }
+                        _ => {}
+                    }
+                    // while typing, the arrows belong to the text field
+                    if status == iced::event::Status::Captured {
+                        return None;
+                    }
+                    match (key, modifiers) {
+                        (Key::Named(Named::ArrowUp), Modifiers::ALT) => send(PacketKey::StreamUp),
+                        (Key::Named(Named::ArrowDown), Modifiers::ALT) => {
+                            send(PacketKey::StreamDown)
+                        }
+                        (Key::Named(Named::ArrowLeft), Modifiers::ALT) => send(PacketKey::Back),
+                        (Key::Named(Named::ArrowUp), Modifiers::NONE) => send(PacketKey::Up),
+                        (Key::Named(Named::ArrowDown), Modifiers::NONE) => send(PacketKey::Down),
+                        (Key::Named(Named::PageUp), Modifiers::NONE) => send(PacketKey::PageUp),
+                        (Key::Named(Named::PageDown), Modifiers::NONE) => send(PacketKey::PageDown),
+                        (Key::Named(Named::Home), Modifiers::NONE) => send(PacketKey::Home),
+                        (Key::Named(Named::End), Modifiers::NONE) => send(PacketKey::End),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            }
+        });
+        let tick = iced::time::every(Duration::from_millis(150))
+            .map(|_| Message::Packets(PacketsMessage::Tick));
+        Subscription::batch([keys, tick])
+    }
+
     fn mouse_subscription(&self) -> Subscription<Message> {
         if self.thumbnail {
             iced::event::listen_with(|event, _, _| match event {
@@ -358,6 +429,7 @@ impl Sniffer {
         })
     }
 
+    #[allow(clippy::too_many_lines)]
     pub fn update(&mut self, message: Message) -> Task<Message> {
         self.dots_pulse.1 = (self.dots_pulse.1 + 1) % 3;
         match message {
@@ -451,6 +523,7 @@ impl Sniffer {
             Message::IpfixUndecodable(cap_id) => self.ipfix_undecodable(cap_id),
             Message::Periodic => self.periodic(),
             Message::Security(msg) => return self.security_message(msg),
+            Message::Packets(msg) => return self.packets_message(msg),
             Message::ExpandNotification(id, expand) => self.expand_notification(id, expand),
             Message::ToggleRemoteNotifications => self.toggle_remote_notifications(),
             Message::RemoteNotificationsUrl(url) => self.remote_notifications_url(&url),
@@ -483,6 +556,7 @@ impl Sniffer {
                 Some(running_page) => {
                     // host security pages do not depend on captured packets
                     match running_page {
+                        RunningPage::Packets if self.capture_error.is_none() => packets_page(self),
                         RunningPage::Connections => connections_page(self),
                         RunningPage::Processes => processes_page(self),
                         RunningPage::Threats => threats_page(self),
@@ -515,6 +589,12 @@ impl Sniffer {
             .push(body)
             .push(footer)
             .into();
+
+        let content = if self.running_page == Some(RunningPage::Packets) {
+            menu_overlay(content, &self.packets)
+        } else {
+            content
+        };
 
         let ret_val: Element<'_, Message, StyleType> = match &self.modal {
             None => {
@@ -568,6 +648,7 @@ impl Sniffer {
         Subscription::batch([
             self.keyboard_subscription(),
             self.mouse_subscription(),
+            self.packets_subscription(),
             self.time_subscription(),
             Sniffer::window_subscription(),
         ])
@@ -828,10 +909,95 @@ impl Sniffer {
         }
     }
 
+    /// Handles a message of the Packets page, then keeps the choices worth keeping
+    fn packets_message(&mut self, msg: PacketsMessage) -> Task<Message> {
+        if matches!(msg, PacketsMessage::Jump(_) | PacketsMessage::JumpFindings) {
+            self.modal = None;
+            self.change_running_page(RunningPage::Packets);
+        }
+        if let PacketsMessage::OpenProcess(pid) = msg {
+            let _ = self.packets.update(msg);
+            return Task::done(Message::Security(SecurityMessage::InspectProcess(pid)));
+        }
+        let task = self.packets.update(msg);
+        self.conf.packets_off = !self.packets.recording;
+        self.conf.packets_limit_mb = self.packets.limit_mb;
+        self.conf.packets_filters.clone_from(&self.packets.saved);
+        self.conf
+            .packets_keylog
+            .clone_from(&self.packets.keylog_path);
+        task
+    }
+
+    /// Tells the packet engine which process holds which socket
+    fn share_owners(&self) {
+        let (Some(e), Some(snap)) = (&self.packets.engine, self.security.snapshot.as_deref())
+        else {
+            return;
+        };
+        if !self.capture_source.supports_programs() {
+            return;
+        }
+        let owners: Vec<SocketOwner> = snap
+            .sockets
+            .iter()
+            .filter_map(|s| {
+                let p = snap.owner(s)?;
+                Some(SocketOwner {
+                    l4: match s.proto {
+                        crate::security::sockets::Proto::Tcp => Proto::Tcp,
+                        crate::security::sockets::Proto::Udp => Proto::Udp,
+                    },
+                    local: (Some(plain(s.local.ip())), s.local.port()),
+                    remote: (s.remote.port() != 0).then(|| (plain(s.remote.ip()), s.remote.port())),
+                    pid: p.pid,
+                    name: Arc::from(p.name.as_str()),
+                })
+            })
+            .collect();
+        e.edit(|c| c.set_owners(owners));
+    }
+
+    /// Serious findings on the wire are announced like the ones on this machine
+    fn announce_findings(&mut self) {
+        let new = self.packets.watch();
+        if new.is_empty() || !self.security.alerts_enabled {
+            return;
+        }
+        play(Sound::Swhoosh, self.conf.settings.notifications.volume);
+        for f in new.iter().take(3) {
+            crate::security::monitor::desktop_alert(&crate::security::findings::Finding::new(
+                f.key.clone(),
+                f.severity,
+                crate::security::findings::Category::Network,
+                f.title.clone(),
+                f.detail.clone(),
+                f.mitre,
+                None,
+            ));
+        }
+    }
+
+    fn share_addresses(&self) {
+        if let Some(e) = &self.packets.engine {
+            let local = self
+                .capture_source
+                .get_addresses()
+                .iter()
+                .map(|a| a.addr)
+                .collect();
+            e.edit(|c| c.local = local);
+        }
+    }
+
     /// Handles a security message, then saves the dismissed indicators and the alert choice
     /// and announces new serious indicators
     fn security_message(&mut self, msg: SecurityMessage) -> Task<Message> {
+        let scanned = matches!(msg, SecurityMessage::Scanned(_));
         let task = self.security.update(msg);
+        if scanned {
+            self.share_owners();
+        }
         // indicators tied to one process vanish with it: their dismissal lasts for
         // this session only, the others are saved
         let mut dismissed: Vec<String> = self
@@ -1047,6 +1213,8 @@ impl Sniffer {
     fn periodic(&mut self) {
         self.update_waiting_dots();
         self.capture_source.set_addresses();
+        self.share_addresses();
+        self.announce_findings();
         self.update_threshold();
     }
 
@@ -1228,6 +1396,7 @@ impl Sniffer {
         self.combobox_data_states.update_states(&self.search);
     }
 
+    #[allow(clippy::too_many_lines)]
     fn start(&mut self) -> Task<Message> {
         if self.is_capture_source_consistent() {
             // close captures preview channel to kill previous preview captures
@@ -1274,6 +1443,12 @@ impl Sniffer {
                 let (freeze_tx, freeze_rx) = tokio::sync::broadcast::channel(1_048_575);
                 let freeze_rx2 = freeze_tx.subscribe();
                 let filters = self.conf.filters.clone();
+                self.start_packets();
+                let tap = self
+                    .packets
+                    .engine
+                    .as_ref()
+                    .map(crate::packets::engine::Engine::tap);
                 spawn_capture_thread(
                     curr_cap_id,
                     capture_source,
@@ -1283,6 +1458,7 @@ impl Sniffer {
                     filters,
                     tx,
                     (freeze_rx, freeze_rx2),
+                    tap,
                 );
                 self.current_capture_rx.1 = Some(rx.clone());
                 self.freeze_tx = Some(freeze_tx);
@@ -1333,6 +1509,28 @@ impl Sniffer {
         Task::none()
     }
 
+    /// Prepares the packet engine for a new capture
+    fn start_packets(&mut self) {
+        let Some(link) = self.capture_source.get_link_type() else {
+            self.packets.end();
+            return;
+        };
+        let core = Core::new(
+            link.as_pcap(),
+            self.packets.limit_mb as usize * 1_000_000,
+            Some(self.mmdb_readers.clone()),
+            self.ip_blacklist.clone(),
+        );
+        self.packets.begin(core);
+        if self.capture_source.supports_programs()
+            && let Some(e) = &self.packets.engine
+        {
+            e.watch_owners();
+        }
+        self.share_addresses();
+        self.share_owners();
+    }
+
     fn reset(&mut self) -> Task<Message> {
         // close capture channel to kill previous captures
         if let Some(rx) = &self.current_capture_rx.1 {
@@ -1343,6 +1541,7 @@ impl Sniffer {
         } = self.conf.settings;
         // increment capture id to ignore pending messages from previous captures
         self.current_capture_rx = (self.current_capture_rx.0 + 1, None);
+        self.packets.end();
         self.info_traffic = InfoTraffic::default();
         self.notify_batch = InfoTraffic::default();
         self.overview_view = OverviewView::default();
@@ -1679,6 +1878,9 @@ impl Sniffer {
             })
             .or_insert(data_info_host);
 
+        if let Some(e) = &self.packets.engine {
+            e.edit(|c| c.hint_name(address_to_lookup, &rdns));
+        }
         self.addresses_resolved
             .insert(address_to_lookup, (rdns, host.clone()));
 
@@ -1690,6 +1892,15 @@ impl Sniffer {
         &mut self,
         lookup_res: (u16, listeners::Protocol, Option<Process>),
     ) {
+        if let (Some(e), Some(p)) = (&self.packets.engine, &lookup_res.2) {
+            let l4 = match lookup_res.1 {
+                listeners::Protocol::TCP => Proto::Tcp,
+                listeners::Protocol::UDP => Proto::Udp,
+            };
+            // only conversations that are going on: an old one had another owner
+            let since = jiff::Timestamp::now().as_microsecond() - 5_000_000;
+            e.edit(|c| c.hint_owner(l4, lookup_res.0, p.pid, &p.name, since));
+        }
         if let Some(program_lookup) = &mut self.program_lookup {
             // update programs combobox state including the new program
             self.combobox_data_states
@@ -2686,6 +2897,10 @@ mod tests {
                 security_dismissed: vec!["preload:/x.so".to_string()],
                 security_alerts_muted: false,
                 chart_window_secs: 0,
+                packets_off: false,
+                packets_limit_mb: 0,
+                packets_filters: Vec::new(),
+                packets_keylog: String::new(),
                 host_favorites_filter: true,
                 service_favorites_filter: false,
                 program_favorites_filter: true,

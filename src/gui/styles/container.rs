@@ -30,6 +30,10 @@ pub enum ContainerType {
     AdapterAddress,
     /// Telemetry chip in the live status strip
     Hud,
+    /// Table row: background, and whether it is the selected one
+    Row(Color, bool),
+    /// Floating menu
+    Menu,
 }
 
 impl ContainerType {
@@ -45,6 +49,11 @@ impl ContainerType {
                 ContainerType::Gradient(GradientType::None) | ContainerType::Highlighted => {
                     Background::Color(colors.secondary)
                 }
+                ContainerType::Row(c, _) => Background::Color(*c),
+                ContainerType::Menu => Background::Color(Color {
+                    a: 1.0,
+                    ..colors.primary
+                }),
                 ContainerType::Tooltip => Background::Color(ext.buttons_color),
                 ContainerType::BorderedRound | ContainerType::Hud => Background::Color(Color {
                     a: ext.alpha_round_containers,
@@ -77,7 +86,8 @@ impl ContainerType {
                     ContainerType::BorderedRound => BORDER_ROUNDED_RADIUS.into(),
                     ContainerType::Modal => Radius::new(0).bottom(BORDER_ROUNDED_RADIUS),
                     ContainerType::Tooltip => 7.0.into(),
-                    ContainerType::Hud => 4.0.into(),
+                    ContainerType::Hud | ContainerType::Menu => 4.0.into(),
+                    ContainerType::Row(..) => 2.0.into(),
                     ContainerType::Badge
                     | ContainerType::AdapterAddress
                     | ContainerType::BadgeInfo
@@ -91,14 +101,19 @@ impl ContainerType {
                     | ContainerType::Gradient(_)
                     | ContainerType::HighlightedOnHeader
                     | ContainerType::Highlighted => 0.0,
-                    ContainerType::Tooltip | ContainerType::Hud => BORDER_WIDTH / 2.0,
+                    ContainerType::Row(_, selected) => f32::from(u8::from(*selected)),
+                    ContainerType::Tooltip | ContainerType::Hud | ContainerType::Menu => {
+                        BORDER_WIDTH / 2.0
+                    }
                     ContainerType::BorderedRound => BORDER_WIDTH * 2.0,
                     _ => BORDER_WIDTH,
                 },
                 color: match self {
                     ContainerType::AdapterAddress => colors.primary,
                     ContainerType::Palette => Color::BLACK,
-                    ContainerType::BadgeInfo => colors.secondary,
+                    ContainerType::BadgeInfo | ContainerType::Menu | ContainerType::Row(..) => {
+                        colors.secondary
+                    }
                     ContainerType::Hud => Color {
                         a: 0.6,
                         ..colors.secondary

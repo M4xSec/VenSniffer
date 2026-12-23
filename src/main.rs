@@ -33,6 +33,7 @@ mod gui;
 mod mmdb;
 mod networking;
 mod notifications;
+mod packets;
 mod report;
 mod security;
 mod translations;

@@ -151,6 +151,10 @@ mod tests {
             security_dismissed: vec!["preload:/x.so".to_string()],
             security_alerts_muted: true,
             chart_window_secs: 0,
+            packets_off: false,
+            packets_limit_mb: 0,
+            packets_filters: Vec::new(),
+            packets_keylog: String::new(),
             device: ConfigDevice {
                 device_name: "hey-hey".to_string(),
             },

@@ -44,6 +44,22 @@ impl LinkType {
     }
 
     #[must_use]
+    /// The `pcap` link type behind it.
+    pub fn as_pcap(self) -> Linktype {
+        match self {
+            LinkType::Null(l)
+            | LinkType::Ethernet(l)
+            | LinkType::RawIp(l)
+            | LinkType::Loop(l)
+            | LinkType::IPv4(l)
+            | LinkType::IPv6(l)
+            | LinkType::LinuxSll(l)
+            | LinkType::LinuxSll2(l)
+            | LinkType::Unsupported(l) => l,
+        }
+    }
+
+    #[must_use]
     /// Returns a human-readable description of the link type.
     pub fn description(self) -> String {
         match self {

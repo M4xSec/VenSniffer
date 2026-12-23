@@ -4,5 +4,6 @@ pub mod footer;
 pub mod header;
 pub mod hud;
 pub mod modal;
+pub mod packet_canvas;
 pub mod tab;
 pub mod types;

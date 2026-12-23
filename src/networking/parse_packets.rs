@@ -13,6 +13,7 @@ use crate::networking::types::dropped_packets::DroppedPackets;
 use crate::networking::types::info_traffic::InfoTraffic;
 use crate::networking::types::ip_blacklist::IpBlacklist;
 use crate::networking::types::message_type::MessageType;
+use crate::packets::engine::Tap;
 use crate::utils::error_logger::{ErrorLogger, Location};
 use crate::utils::types::timestamp::Timestamp;
 use async_channel::Sender;
@@ -33,6 +34,7 @@ pub fn parse_packets(
     filters: Filters,
     tx: &Sender<BackendTrafficMessage>,
     freeze_rxs: (Receiver<()>, Receiver<()>),
+    tap: Option<&Tap>,
 ) {
     let (mut freeze_rx, mut freeze_rx_2) = freeze_rxs;
 
@@ -54,10 +56,24 @@ pub fn parse_packets(
     // start instant of the current refresh interval (only used in live captures)
     let mut first_packet_ticks = None;
 
+    let from_file = matches!(cs, CaptureSource::File(_));
+    // whole packets are only copied when something needs more than their headers
+    let exporting = savefile.is_some();
+    let stream_tap = tap.cloned();
+
     let (pcap_tx, pcap_rx) = std::sync::mpsc::sync_channel(10_000);
     let _ = thread::Builder::new()
         .name("thread_packet_stream".to_string())
-        .spawn(move || packet_stream(cap, &pcap_tx, &mut freeze_rx_2, &filters))
+        .spawn(move || {
+            packet_stream(
+                cap,
+                &pcap_tx,
+                &mut freeze_rx_2,
+                &filters,
+                exporting,
+                stream_tap.as_ref(),
+            );
+        })
         .log_err(location!());
 
     loop {
@@ -113,6 +129,12 @@ pub fn parse_packets(
                 }
             }
             Ok(packet) => {
+                if let Some(tap) = tap {
+                    #[allow(clippy::useless_conversion)]
+                    let us = i64::from(packet.header.ts.tv_sec) * 1_000_000
+                        + i64::from(packet.header.ts.tv_usec);
+                    tap.push(us, packet.header.len, &packet.data, from_file);
+                }
                 if let Some(parsed) = ParsedPacket::from_bytes(&packet.data, link_type) {
                     #[allow(clippy::useless_conversion)]
                     let secs = i64::from(packet.header.ts.tv_sec);
@@ -221,6 +243,8 @@ fn packet_stream(
     tx: &std::sync::mpsc::SyncSender<(Result<PacketOwned, pcap::Error>, Option<pcap::Stat>)>,
     freeze_rx: &mut Receiver<()>,
     filters: &Filters,
+    exporting: bool,
+    tap: Option<&Tap>,
 ) {
     loop {
         // check if we need to freeze the parsing
@@ -233,16 +257,24 @@ fn packet_stream(
             cap.resume(filters);
         }
 
+        let whole = exporting || tap.is_some_and(Tap::recording);
         let packet_res = cap.next_packet();
         let packet_owned = packet_res.map(|p| PacketOwned {
             header: *p.header,
-            data: p.data.into(),
+            data: if whole {
+                p.data.into()
+            } else {
+                p.data[..p.data.len().min(HEADERS_LEN)].into()
+            },
         });
         if tx.send((packet_owned, cap.stats().ok())).is_err() {
             return;
         }
     }
 }
+
+/// Bytes that hold every header the traffic statistics need
+const HEADERS_LEN: usize = 200;
 
 struct PacketOwned {
     header: PacketHeader,
