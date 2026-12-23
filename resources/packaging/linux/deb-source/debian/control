@@ -25,6 +25,8 @@ Description: real-time network traffic monitor and intrusion detector
  VenSniffer provides a graphical overview of network traffic, including
  bandwidth usage, connections, protocols, remote hosts and programs.
  It supports packet capture, filtering, notifications and traffic export.
+ The Packets tab takes live traffic apart packet by packet, with filters,
+ conversations, and detection of attacks in the traffic.
  It also watches processes, sockets and autostart locations for signs of
  compromise, such as reverse shells, fileless payloads and persistence
  hooks, and maps each finding to a MITRE ATT&CK technique.

@@ -11,7 +11,7 @@ use crate::gui::styles::style_constants::FONT_SIZE_FOOTER;
 use crate::gui::styles::style_constants::TOOLTIP_DELAY;
 use crate::gui::styles::text::TextType;
 use crate::gui::types::message::Message;
-use crate::networking::types::capture_context::CaptureSource;
+use crate::networking::types::capture_context::{CaptureError, CaptureSource};
 use crate::networking::types::data_representation::DataRepr;
 use crate::utils::refresh_rate::{MAX_REFRESH_MS, MIN_REFRESH_MS, REFRESH_STEP_MS};
 
@@ -239,7 +239,11 @@ pub fn hud(sniffer: &Sniffer) -> Option<Container<'_, Message, StyleType>> {
     let tot = info.tot_data_info;
     let packets = DataRepr::packets(false);
 
-    let (status, status_type) = if sniffer.frozen {
+    // the pages about this computer also work when the capture could not start
+    let failed = matches!(sniffer.capture_error, Some(CaptureError::Fatal(_)));
+    let (status, status_type) = if failed {
+        ("○ NO CAPTURE", TextType::Danger)
+    } else if sniffer.frozen {
         ("❚❚ PAUSED", TextType::Dimmed)
     } else {
         match sniffer.capture_source {
@@ -254,11 +258,19 @@ pub fn hud(sniffer: &Sniffer) -> Option<Container<'_, Message, StyleType>> {
         .align_y(Alignment::Center)
         .push(chip(
             "SRC",
-            sniffer.capture_source.get_name(),
+            match sniffer.capture_source.label() {
+                name if name.is_empty() => "none".to_string(),
+                name => name,
+            },
             TextType::Standard,
             None,
         ))
-        .push(chip("STATE", status.to_string(), status_type, Some(9)))
+        .push(chip(
+            "STATE",
+            status.to_string(),
+            status_type,
+            Some(if failed { 12 } else { 9 }),
+        ))
         .push(chip(
             "T+",
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]

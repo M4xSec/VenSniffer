@@ -64,6 +64,7 @@ impl AdapterKind {
     }
 
     /// Classifies a device from its name and, on Linux, its `/sys/class/net` entry
+    #[cfg_attr(windows, allow(dead_code))]
     pub fn classify(sys_net: &Path, name: &str) -> Self {
         let dir = sys_net.join(name);
         let starts = |prefixes: &[&str]| prefixes.iter().any(|p| name.starts_with(p));
@@ -125,7 +126,121 @@ pub struct AdapterInfo {
     pub mtu: Option<u32>,
 }
 
+/// Name of a capture device in the network settings, where it differs from the device's own
+#[cfg(not(windows))]
+pub fn friendly_name(_device: &str) -> Option<String> {
+    None
+}
+
+#[cfg(windows)]
+pub fn friendly_name(device: &str) -> Option<String> {
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex, PoisonError};
+    // devices are listed every second, their names hardly ever change
+    static NAMES: LazyLock<Mutex<HashMap<String, Option<String>>>> = LazyLock::new(Mutex::default);
+    if device.ends_with("NPF_Loopback") {
+        return Some("Loopback".to_string());
+    }
+    let mut names = NAMES.lock().unwrap_or_else(PoisonError::into_inner);
+    if !names.contains_key(device) {
+        let name = vensniffer_windows::adapters()
+            .into_iter()
+            .find(|a| device.ends_with(&a.guid))
+            .map(|a| a.name)
+            .filter(|n| !n.is_empty());
+        names.insert(device.to_string(), name);
+    }
+    names.get(device).cloned().flatten()
+}
+
+/// Kind of an adapter from the number and the hardware name Windows gives it
+#[cfg(any(windows, test))]
+fn windows_kind(number: u32, description: &str) -> AdapterKind {
+    let d = description.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| d.contains(w));
+    if number == 24 || has(&["loopback"]) {
+        AdapterKind::Loopback
+    } else if has(&["bluetooth"]) {
+        AdapterKind::Bluetooth
+    } else if has(&[
+        "wireguard",
+        "wintun",
+        "tap-windows",
+        "openvpn",
+        "tailscale",
+        "zerotier",
+        "nordlynx",
+        "vpn",
+        "tunnel",
+        "wan miniport",
+    ]) || matches!(number, 23 | 131)
+    {
+        AdapterKind::Tunnel
+    } else if has(&[
+        "hyper-v",
+        "vmware",
+        "virtualbox",
+        "virtual adapter",
+        "wsl",
+        "docker",
+        "vethernet",
+    ]) {
+        AdapterKind::Virtual
+    } else {
+        match number {
+            71 => AdapterKind::WiFi,
+            6 => AdapterKind::Ethernet,
+            53 => AdapterKind::Virtual,
+            _ => AdapterKind::Other,
+        }
+    }
+}
+
+#[cfg(windows)]
 impl AdapterInfo {
+    pub fn read_all<'a>(
+        names: impl Iterator<Item = &'a String>,
+    ) -> std::collections::HashMap<String, Self> {
+        let all = vensniffer_windows::adapters();
+        names
+            .map(|name| {
+                let info = match all.iter().find(|a| name.ends_with(&a.guid)) {
+                    Some(a) => Self {
+                        kind: windows_kind(a.kind, &a.description),
+                        state: Some(if a.up { "up" } else { "down" }.to_string()),
+                        speed_mbps: a.speed_mbps,
+                        mac: a.mac.map(|m| m.map(|b| format!("{b:02x}")).join(":")),
+                        mtu: Some(a.mtu).filter(|m| *m != 0 && *m != u32::MAX),
+                    },
+                    None => Self {
+                        kind: if name.ends_with("NPF_Loopback") {
+                            AdapterKind::Loopback
+                        } else {
+                            AdapterKind::Other
+                        },
+                        state: None,
+                        speed_mbps: None,
+                        mac: None,
+                        mtu: None,
+                    },
+                };
+                (name.clone(), info)
+            })
+            .collect()
+    }
+}
+
+#[cfg_attr(windows, allow(dead_code))]
+impl AdapterInfo {
+    #[cfg(not(windows))]
+    pub fn read_all<'a>(
+        names: impl Iterator<Item = &'a String>,
+    ) -> std::collections::HashMap<String, Self> {
+        names
+            .map(|name| (name.clone(), Self::read(Path::new("/sys/class/net"), name)))
+            .collect()
+    }
+
     pub fn read(sys_net: &Path, name: &str) -> Self {
         let dir = sys_net.join(name);
         let read = |file: &str| {
@@ -264,6 +379,34 @@ mod tests {
         assert!(!AdapterKind::System.carries_ip());
         assert_eq!(AdapterKind::classify(&root, "nothing"), AdapterKind::Other);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_windows_kinds() {
+        for (number, description, want) in [
+            (
+                6,
+                "Intel(R) Ethernet Connection I219-V",
+                AdapterKind::Ethernet,
+            ),
+            (71, "Intel(R) Wi-Fi 6 AX200 160MHz", AdapterKind::WiFi),
+            (6, "Hyper-V Virtual Ethernet Adapter", AdapterKind::Virtual),
+            (
+                6,
+                "VirtualBox Host-Only Ethernet Adapter",
+                AdapterKind::Virtual,
+            ),
+            (53, "WireGuard Tunnel", AdapterKind::Tunnel),
+            (6, "TAP-Windows Adapter V9", AdapterKind::Tunnel),
+            (24, "Software Loopback Interface 1", AdapterKind::Loopback),
+            (
+                6,
+                "Bluetooth Device (Personal Area Network)",
+                AdapterKind::Bluetooth,
+            ),
+        ] {
+            assert_eq!(windows_kind(number, description), want, "{description}");
+        }
     }
 
     #[test]

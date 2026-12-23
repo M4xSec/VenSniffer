@@ -25,7 +25,7 @@ use crate::networking::types::data_representation::{DataRepr, DataUnit};
 use crate::networking::types::ipfix_exporter::IpfixExporter;
 use crate::translations::translations::{
     active_filters_translation, incoming_translation, network_adapter_translation,
-    outgoing_translation, traffic_rate_translation,
+    outgoing_translation,
 };
 use crate::translations::translations_2::{
     data_representation_translation, dropped_translation, only_top_30_items_translation,
@@ -278,7 +278,7 @@ fn col_info(sniffer: &Sniffer) -> Container<'_, Message, StyleType> {
         CaptureSource::Device(device) => sniffer
             .adapters
             .get(device.get_name())
-            .map(|info| (device.get_name().as_str(), info)),
+            .map(|info| (device.label(), info)),
         _ => None,
     };
     let source: Element<Message, StyleType> = if let Some((name, info)) = adapter {
@@ -358,15 +358,11 @@ fn capture_options_row(
 }
 
 fn container_chart(sniffer: &Sniffer) -> Container<'_, Message, StyleType> {
-    let Settings { language, .. } = sniffer.conf.settings;
     let traffic_chart = &sniffer.traffic_chart;
 
     Container::new(
         Column::new()
-            .push(crate::gui::pages::dashboard::chart_header(
-                sniffer,
-                traffic_rate_translation(language),
-            ))
+            .push(crate::gui::pages::dashboard::chart_header(sniffer))
             .push(traffic_chart.view()),
     )
     .width(Fill)
@@ -383,10 +379,7 @@ pub(crate) fn col_device<'a>(
     export_pcap: Option<String>,
 ) -> Column<'a, Message, StyleType> {
     let link_type = cs.get_link_type();
-    #[cfg(not(target_os = "windows"))]
-    let cs_info = cs.get_name();
-    #[cfg(target_os = "windows")]
-    let cs_info = cs.get_desc().unwrap_or(cs.get_name());
+    let cs_info = cs.label();
 
     let tooltip_content: Option<Element<Message, StyleType>> = if cs.supports_link_type() {
         Some(

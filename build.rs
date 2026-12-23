@@ -1,8 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
-#[cfg(windows)]
-extern crate winresource;
-
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::env;
@@ -14,6 +11,7 @@ use vensniffer_packet_parser::Protocol;
 
 include!("./src/networking/types/service_query.rs");
 
+const WINDOWS_MANIFEST_PATH: &str = "./resources/packaging/windows/vensniffer.manifest";
 const WINDOWS_ICON_PATH: &str = "./resources/packaging/windows/graphics/vensniffer.ico";
 const SERVICES_LIST_PATH: &str = "./resources/services/services.txt";
 const SERVICE_CATEGORIES_LIST_PATH: &str = "./resources/services/categories.txt";
@@ -23,17 +21,37 @@ fn main() {
     println!("cargo:rerun-if-changed={SERVICES_LIST_PATH}");
     println!("cargo:rerun-if-changed={SERVICE_CATEGORIES_LIST_PATH}");
 
-    set_icon();
+    println!("cargo:rerun-if-changed={WINDOWS_MANIFEST_PATH}");
+
+    // the system the program is built for, which may not be the one it is built on
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        set_windows_resources();
+        delay_npcap();
+    }
     let service_names = build_services_phf();
     build_service_categories_phf(service_names);
 }
 
-fn set_icon() {
-    #[cfg(windows)]
-    {
-        let mut res = winresource::WindowsResource::new();
-        res.set_icon(WINDOWS_ICON_PATH);
-        res.compile().unwrap();
+/// Icon, manifest and the details shown in the file properties
+fn set_windows_resources() {
+    let mut res = winresource::WindowsResource::new();
+    res.set_icon(WINDOWS_ICON_PATH)
+        .set_manifest_file(WINDOWS_MANIFEST_PATH)
+        .set("ProductName", "VenSniffer")
+        // the name Windows shows in the task manager and in notifications
+        .set("FileDescription", "VenSniffer")
+        .set("CompanyName", "Venexy")
+        .set("LegalCopyright", "MIT or Apache-2.0")
+        .set("OriginalFilename", "vensniffer.exe");
+    res.compile().unwrap();
+}
+
+/// Loads the library of Npcap when it is first used, so that the program also starts without it.
+/// MinGW needs an import library made for that, see `resources/packaging/windows/build.sh`
+fn delay_npcap() {
+    if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        println!("cargo:rustc-link-arg-bins=/DELAYLOAD:wpcap.dll");
+        println!("cargo:rustc-link-lib=delayimp");
     }
 }
 

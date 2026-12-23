@@ -1,3 +1,12 @@
+vensniffer (1.7.0-1) unstable; urgency=medium
+
+  * Packets tab: live packet inspection with about 65 protocols, filters in
+    Wireshark syntax and plain words, conversations, TLS key log decryption,
+    export and detection of attacks in the traffic.
+  * Runs on Windows 10 and 11 too, with its own detections.
+
+ -- Venexy <predator0x300@gmail.com>  Wed, 23 Dec 2026 12:00:00 +0000
+
 vensniffer (1.6.0-1) unstable; urgency=medium
 
   * VenSniffer 1.6.0: neon UI, live telemetry strip, adjustable real-time refresh rate.

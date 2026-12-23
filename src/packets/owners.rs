@@ -2,23 +2,66 @@
 //! in the regular process scan
 
 use std::collections::{HashMap, HashSet};
-use std::fs;
-use std::path::Path;
 use std::sync::Arc;
+#[cfg(not(windows))]
+use std::{fs, path::Path};
 
 use crate::packets::proto::Proto;
 use crate::packets::record::SocketOwner;
-use crate::security::sockets::{self, scan_protocols};
+use crate::security::sockets;
+#[cfg(not(windows))]
+use crate::security::sockets::scan_protocols;
 
 /// Remembers which processes opened connections lately: they are the likely next ones
 #[derive(Debug, Default)]
 pub struct Finder {
+    #[cfg(not(windows))]
     recent: Vec<u32>,
+    /// Process names, read again when an unknown process shows up
+    #[cfg(windows)]
+    names: HashMap<u32, Arc<str>>,
 }
 
+#[cfg(windows)]
+impl Finder {
+    /// Owners of the sockets on the given local ports. The socket table of Windows names them
+    pub fn find(&mut self, wanted: &HashSet<(Proto, u16)>) -> Vec<SocketOwner> {
+        let has = |p| wanted.iter().any(|w| w.0 == p);
+        let open: Vec<(Proto, sockets::SocketEntry)> =
+            crate::security::win::collect::open_sockets(has(Proto::Tcp), has(Proto::Udp))
+                .into_iter()
+                .map(|s| match s.proto {
+                    sockets::Proto::Tcp => (Proto::Tcp, s),
+                    sockets::Proto::Udp => (Proto::Udp, s),
+                })
+                .filter(|(l4, s)| s.inode != 0 && wanted.contains(&(*l4, s.local.port())))
+                .collect();
+        let pid = |s: &sockets::SocketEntry| u32::try_from(s.inode).unwrap_or(0);
+        if open.iter().any(|(_, s)| !self.names.contains_key(&pid(s))) {
+            self.names = vensniffer_windows::processes()
+                .into_iter()
+                .map(|p| (p.pid, Arc::from(p.name.as_str())))
+                .collect();
+        }
+        open.into_iter()
+            .filter_map(|(l4, s)| {
+                Some(SocketOwner {
+                    l4,
+                    local: (Some(plain(s.local.ip())), s.local.port()),
+                    remote: (s.remote.port() != 0).then(|| (plain(s.remote.ip()), s.remote.port())),
+                    pid: pid(&s),
+                    name: self.names.get(&pid(&s))?.clone(),
+                })
+            })
+            .collect()
+    }
+}
+
+#[cfg(not(windows))]
 impl Finder {
     /// Owners of the sockets on the given local ports
-    pub fn find(&mut self, proc_root: &Path, wanted: &HashSet<(Proto, u16)>) -> Vec<SocketOwner> {
+    pub fn find(&mut self, wanted: &HashSet<(Proto, u16)>) -> Vec<SocketOwner> {
+        let proc_root = Path::new("/proc");
         let protos: Vec<sockets::Proto> = [
             (Proto::Tcp, sockets::Proto::Tcp),
             (Proto::Udp, sockets::Proto::Udp),
@@ -121,7 +164,7 @@ mod tests {
             (Proto::Tcp, client.local_addr().unwrap().port()),
         ];
         let mut f = Finder::default();
-        let got = f.find(Path::new("/proc"), &HashSet::from(ports));
+        let got = f.find(&HashSet::from(ports));
         for (l4, port) in ports {
             let o = got
                 .iter()
@@ -138,9 +181,6 @@ mod tests {
             .unwrap();
         assert_eq!(far.1, tcp.local_addr().unwrap().port());
         assert_eq!(f.recent, [std::process::id()]);
-        assert!(
-            f.find(Path::new("/proc"), &HashSet::from([(Proto::Udp, 1)]))
-                .is_empty()
-        );
+        assert!(f.find(&HashSet::from([(Proto::Udp, 1)])).is_empty());
     }
 }

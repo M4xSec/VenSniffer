@@ -86,7 +86,7 @@ impl Default for ExportPcap {
         ExportPcap {
             enabled: false,
             file_name: String::from(Self::DEFAULT_FILE_NAME),
-            directory: std::env::var("HOME").unwrap_or_default(),
+            directory: crate::utils::system_info::home_dir(),
         }
     }
 }
@@ -109,7 +109,7 @@ mod tests {
         assert_eq!(export_pcap.file_name(), "vensniffer.pcap");
         assert_eq!(
             export_pcap.directory(),
-            std::env::var("HOME").unwrap_or_default()
+            crate::utils::system_info::home_dir()
         );
     }
 
@@ -189,7 +189,7 @@ mod tests {
         let mut export_pcap = ExportPcap::default();
         assert_eq!(
             export_pcap.directory(),
-            std::env::var("HOME").unwrap_or_default()
+            crate::utils::system_info::home_dir()
         );
 
         export_pcap.set_directory("/tmp".to_string());
@@ -198,9 +198,9 @@ mod tests {
 
     #[test]
     fn test_full_path() {
-        let mut dir = std::env::var("HOME").unwrap_or_default();
+        let mut dir = crate::utils::system_info::home_dir();
         if !dir.is_empty() {
-            dir.push('/');
+            dir.push(std::path::MAIN_SEPARATOR);
         }
 
         let mut export_pcap = ExportPcap::default();

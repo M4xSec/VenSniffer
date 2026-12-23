@@ -181,10 +181,7 @@ pub struct Sniffer {
 
 /// Link details of the named capture devices
 fn read_adapters<'a>(names: impl Iterator<Item = &'a String>) -> HashMap<String, AdapterInfo> {
-    let sys_net = std::path::Path::new("/sys/class/net");
-    names
-        .map(|name| (name.clone(), AdapterInfo::read(sys_net, name)))
-        .collect()
+    AdapterInfo::read_all(names)
 }
 
 impl Sniffer {
@@ -201,11 +198,12 @@ impl Sniffer {
             conf.settings.refresh_ms,
             conf.settings.tables_refresh_ms,
         ));
-        let preview_charts: Vec<(MyDevice, PreviewChart)> = pcap::Device::list()
-            .unwrap_or_default()
-            .into_iter()
-            .map(|dev| (MyDevice::from_pcap_device(dev), PreviewChart::new(style)))
-            .collect();
+        let preview_charts: Vec<(MyDevice, PreviewChart)> =
+            crate::networking::capture_library::devices()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|dev| (MyDevice::from_pcap_device(dev), PreviewChart::new(style)))
+                .collect();
         let adapters = read_adapters(preview_charts.iter().map(|(d, _)| d.get_name()));
         let mut traffic_chart = TrafficChart::new(style, language, data_repr.data_unit);
         traffic_chart.set_window(conf.chart_window_secs);
@@ -561,7 +559,7 @@ impl Sniffer {
                         RunningPage::Processes => processes_page(self),
                         RunningPage::Threats => threats_page(self),
                         _ => {
-                            if let Some(waiting_page) = waiting_page(self) {
+                            if let Some(waiting_page) = waiting_page(self, running_page) {
                                 waiting_page
                             } else {
                                 match running_page {
@@ -1420,6 +1418,12 @@ impl Sniffer {
                 .error()
                 .map(|e| CaptureError::Fatal(e.to_string()));
             self.running_page = Some(self.conf.last_opened_page);
+            if !crate::networking::capture_library::is_ready()
+                && matches!(&self.capture_source, CaptureSource::Device(_))
+            {
+                // these work without packets
+                self.running_page = Some(RunningPage::Threats);
+            }
 
             if let CaptureContext::Ipfix(udp_socket) = &capture_context
                 && let CaptureSource::Ipfix(collector) = &mut self.capture_source
@@ -1707,28 +1711,13 @@ impl Sniffer {
                     self.conf.last_opened_setting = new_setting;
                 }
                 (Some(current_page), None, true) => {
-                    // Running with no overlays
-                    if self
-                        .info_traffic
-                        .tot_data_info
-                        .tot_data(DataRepr::packets(false))
-                        > 0
-                    {
-                        // Running with no overlays and some packets
-                        let new_page = if next {
-                            current_page.next()
-                        } else {
-                            current_page.previous()
-                        };
-                        self.running_page = Some(new_page);
-                        self.conf.last_opened_page = new_page;
-                        if self
-                            .running_page
-                            .is_some_and(|p| p.eq(&RunningPage::Notifications))
-                        {
-                            self.unread_notifications = 0;
-                        }
-                    }
+                    // Running with no overlays. The security pages have something to show even
+                    // when no packet arrives
+                    self.change_running_page(if next {
+                        current_page.next()
+                    } else {
+                        current_page.previous()
+                    });
                 }
                 (_, _, _) => {}
             }
@@ -1829,7 +1818,7 @@ impl Sniffer {
 
     async fn open_file_inner(old_file: String, file_info: FileInfo, language: Language) -> String {
         let starting_directory = if old_file.is_empty() {
-            std::env::var("HOME").unwrap_or_default()
+            crate::utils::system_info::home_dir()
         } else if file_info == FileInfo::Directory {
             old_file.clone()
         } else {
@@ -2742,19 +2731,10 @@ mod tests {
         assert_eq!(sniffer.settings_page, None);
         assert_eq!(sniffer.modal, None);
         assert_eq!(sniffer.running_page, Some(RunningPage::Overview));
-        // switch with closed setting and no packets received => nothing changes
-        sniffer.update(Message::SwitchPage(true));
-        assert_eq!(sniffer.running_page, Some(RunningPage::Overview));
-        assert_eq!(sniffer.settings_page, None);
-        // switch with closed setting and some packets received => change running page
-        sniffer.info_traffic.tot_data_info.add_packets(
-            1,
-            0,
-            TrafficDirection::Outgoing,
-            Instant::now(),
-        );
+        // switch with closed setting => change running page, also before any packet arrives
         sniffer.update(Message::SwitchPage(true));
         assert_eq!(sniffer.running_page, Some(RunningPage::Inspect));
+        assert_eq!(sniffer.conf.last_opened_page, RunningPage::Inspect);
         assert_eq!(sniffer.settings_page, None);
         // switch with opened settings => change settings
         sniffer.update(Message::OpenLastSettings);

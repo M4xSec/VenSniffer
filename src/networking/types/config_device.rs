@@ -1,6 +1,6 @@
 use crate::gui::types::conf::deserialize_or_default;
+use crate::networking::capture_library;
 use crate::networking::types::my_device::MyDevice;
-use pcap::{Device, DeviceFlags};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -13,32 +13,18 @@ pub struct ConfigDevice {
 impl Default for ConfigDevice {
     fn default() -> Self {
         Self {
-            device_name: Device::lookup()
-                .unwrap_or(None)
-                .unwrap_or_else(|| Device {
-                    name: String::new(),
-                    desc: None,
-                    addresses: vec![],
-                    flags: DeviceFlags::empty(),
-                })
-                .name,
+            device_name: capture_library::default_device().name,
         }
     }
 }
 
 impl ConfigDevice {
     pub fn to_my_device(&self) -> MyDevice {
-        for device in Device::list().unwrap_or_default() {
+        for device in capture_library::devices().unwrap_or_default() {
             if device.name.eq(&self.device_name) {
                 return MyDevice::from_pcap_device(device);
             }
         }
-        let standard_device = Device::lookup().unwrap_or(None).unwrap_or_else(|| Device {
-            name: String::new(),
-            desc: None,
-            addresses: vec![],
-            flags: DeviceFlags::empty(),
-        });
-        MyDevice::from_pcap_device(standard_device)
+        MyDevice::from_pcap_device(capture_library::default_device())
     }
 }

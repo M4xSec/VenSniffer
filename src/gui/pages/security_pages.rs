@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
 use iced::widget::scrollable::Direction;
+use iced::widget::text::Wrapping;
 use iced::widget::{
     Column, Container, Row, Scrollable, Space, Text, TextInput, Toggler, Tooltip, button, tooltip,
 };
@@ -24,6 +25,7 @@ use crate::security::findings::{Category, Finding, Severity, Verdict};
 use crate::security::monitor::{
     ConnSort, ProcShow, ProcSort, ProcView, SecurityMessage, SecurityMonitor,
 };
+use crate::security::platform::{self, WORDS};
 use crate::security::procfs::ProcessInfo;
 use crate::security::snapshot::SystemSnapshot;
 use crate::security::sockets::{AddrScope, Direction as SockDir, Proto, SocketEntry};
@@ -144,6 +146,8 @@ fn cell<'a>(text: impl Into<String>, width: f32, class: TextType) -> Text<'a, St
     Text::new(clip(&text, max_chars))
         .size(SMALL)
         .width(width)
+        // a row is one line high, and Windows paths would break after the drive letter
+        .wrapping(Wrapping::None)
         .class(class)
 }
 
@@ -198,22 +202,31 @@ fn waiting<'a>(sniffer: &Sniffer, page: RunningPage) -> Container<'a, Message, S
     )
 }
 
-fn visibility_line<'a>(snap: &SystemSnapshot) -> Text<'a, StyleType> {
+fn visibility_line<'a>(snap: &SystemSnapshot) -> Row<'a, Message, StyleType> {
     let (readable, total) = snap.visibility();
-    let (text, class) = if readable == total {
-        (
-            format!("Visibility: all {total} processes fully inspected"),
-            TextType::Dimmed,
-        )
-    } else {
-        (
-            format!(
-                "Visibility: {readable}/{total} processes fully inspected - run VenSniffer as root (or grant cap_sys_ptrace,cap_dac_read_search) to see sockets and details of other users' processes"
-            ),
-            TextType::Outgoing,
-        )
-    };
-    Text::new(text).size(SMALL).class(class)
+    let row = Row::new().spacing(10).align_y(Alignment::Center);
+    if readable == total {
+        return row.push(
+            Text::new(format!("Visibility: all {total} processes fully inspected"))
+                .size(SMALL)
+                .class(TextType::Dimmed),
+        );
+    }
+    // the button comes first so that a long text next to it cannot squeeze it
+    row.push(platform::can_elevate().then(|| {
+        button(Text::new("Restart as administrator").size(SMALL))
+            .padding([1, 7])
+            .class(ButtonType::BorderedRound)
+            .on_press(sec(SecurityMessage::Elevate))
+    }))
+    .push(
+        Text::new(format!(
+            "Visibility: {readable}/{total} processes fully inspected - {}",
+            WORDS.more_rights
+        ))
+        .size(SMALL)
+        .class(TextType::Outgoing),
+    )
 }
 
 fn process_label(p: Option<&ProcessInfo>) -> String {
@@ -369,12 +382,13 @@ pub fn connections_page(sniffer: &Sniffer) -> Container<'_, Message, StyleType> 
     };
     let blacklisted_count = snap.sockets.iter().filter(|s| blacklisted(s)).count();
     let summary = Text::new(format!(
-        "{} sockets   ▼ inbound {}   ▲ outbound {} ({} to public internet)   ◉ listening {}   ⌁ packet/raw {}{}",
+        "{} sockets   ▼ inbound {}   ▲ outbound {} ({} to public internet)   ◉ listening {}   ⌁ {} {}{}",
         snap.sockets.len(),
         count(SockDir::Inbound),
         count(SockDir::Outbound),
         public_out,
         count(SockDir::Listening),
+        WORDS.capture,
         snap.link_sockets.len(),
         if blacklisted_count > 0 {
             format!("   ⛔ {blacklisted_count} with blacklisted IPs")
@@ -439,7 +453,15 @@ pub fn connections_page(sniffer: &Sniffer) -> Container<'_, Message, StyleType> 
                     proto_msg(Some(Proto::Udp)),
                 ),
                 seg(
-                    &format!("Packet/raw ({})", snap.link_sockets.len()),
+                    &format!(
+                        "{} ({})",
+                        if cfg!(windows) {
+                            "Capturing"
+                        } else {
+                            "Packet/raw"
+                        },
+                        snap.link_sockets.len()
+                    ),
                     f.link_sockets,
                     sec(SecurityMessage::ConnShowLink(true)),
                 ),
@@ -714,7 +736,7 @@ fn link_sockets_view<'a>(
     }
     if entries.is_empty() {
         table = table.push(
-            Text::new("No packet-capture or raw IP sockets are open")
+            Text::new(WORDS.capture_none)
                 .size(SMALL)
                 .class(TextType::Dimmed),
         );
@@ -730,7 +752,7 @@ fn link_sockets_view<'a>(
     Column::new()
         .spacing(8)
         .push(
-            Text::new("Packet-capture and raw sockets see network traffic below TCP/UDP. DHCP, Wi-Fi authentication, ping and capture tools use them legitimately; sniffers and \"magic packet\" backdoors such as BPFDoor use them to hide.")
+            Text::new(WORDS.capture_about)
                 .size(SMALL)
                 .class(TextType::Dimmed),
         )
@@ -876,8 +898,9 @@ pub fn processes_page(sniffer: &Sniffer) -> Container<'_, Message, StyleType> {
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let total_cpu = total_cpu_percent(mon.cpu.values().copied(), cores);
     let summary = Text::new(format!(
-        "{user_procs} processes ({} kernel threads)   {} users   {with_net} with network sockets   {} flagged   CPU {total_cpu:.0}% of {cores} cores   RAM {}",
+        "{user_procs} processes ({} {})   {} users   {with_net} with network sockets   {} flagged   CPU {total_cpu:.0}% of {cores} cores   RAM {}",
         snap.processes.len() - user_procs,
+        WORDS.kernel,
         users.len(),
         flagged.len(),
         human_kb(snap.mem_total_kb)
@@ -927,15 +950,17 @@ pub fn processes_page(sniffer: &Sniffer) -> Container<'_, Message, StyleType> {
                     sec(SecurityMessage::ProcShow(ProcShow::Flagged)),
                 ),
                 seg(
-                    "Root",
+                    WORDS.admin,
                     f.show == ProcShow::Root,
                     sec(SecurityMessage::ProcShow(ProcShow::Root)),
                 ),
             ],
         ))
-        .push(toggle("Hide kernel threads", f.hide_kernel, |b| {
-            sec(SecurityMessage::ProcHideKernel(b))
-        }));
+        .push(toggle(
+            &format!("Hide {}", WORDS.kernel),
+            f.hide_kernel,
+            |b| sec(SecurityMessage::ProcHideKernel(b)),
+        ));
     let sort_row = group(
         "Sort (list view)",
         vec![
@@ -1100,6 +1125,12 @@ pub fn processes_page(sniffer: &Sniffer) -> Container<'_, Message, StyleType> {
 }
 
 fn kv<'a>(k: &str, v: String) -> Row<'a, Message, StyleType> {
+    // a path may break anywhere, but not only after its drive letter
+    let wrapping = if v.get(1..3) == Some(":\\") {
+        Wrapping::Glyph
+    } else {
+        Wrapping::WordOrGlyph
+    };
     Row::new()
         .spacing(6)
         .push(
@@ -1108,7 +1139,12 @@ fn kv<'a>(k: &str, v: String) -> Row<'a, Message, StyleType> {
                 .class(TextType::Subtitle)
                 .width(70),
         )
-        .push(Text::new(v).size(SMALL).width(Length::Fill))
+        .push(
+            Text::new(v)
+                .size(SMALL)
+                .wrapping(wrapping)
+                .width(Length::Fill),
+        )
 }
 
 #[allow(clippy::too_many_lines)]
@@ -1186,7 +1222,11 @@ fn process_details<'a>(
                         .on_press(sec(SecurityMessage::Copy(cmd.clone()))),
                 ),
         )
-        .push(Text::new(clip(&cmd, 600)).size(SMALL))
+        .push(
+            Text::new(clip(&cmd, 600))
+                .size(SMALL)
+                .wrapping(Wrapping::WordOrGlyph),
+        )
         .push(kv(
             "Exe",
             match (&p.exe, p.exe_deleted) {
@@ -1203,12 +1243,19 @@ fn process_details<'a>(
             },
         ))
         .push(kv(
-            "Cwd",
+            WORDS.folder,
             p.cwd.clone().unwrap_or_else(|| "(no access)".to_string()),
         ))
         .push(kv(
             "User",
-            if p.uid == p.euid {
+            if cfg!(windows) {
+                let rights = if p.euid == 0 {
+                    " · administrator rights"
+                } else {
+                    ""
+                };
+                format!("{}{rights}", p.user)
+            } else if p.uid == p.euid {
                 format!("{} (uid {})", p.user, p.uid)
             } else {
                 format!("{} (uid {}, effective uid {})", p.user, p.uid, p.euid)
@@ -1217,9 +1264,13 @@ fn process_details<'a>(
         .push(kv(
             "Running",
             format!(
-                "{} · state {} · {} threads · {:.1}% CPU · {}",
+                "{} · {} · {} threads · {:.1}% CPU · {}",
                 human_age(snap.age_secs(p)),
-                p.state,
+                match p.state {
+                    'T' if cfg!(windows) => "suspended".to_string(),
+                    _ if cfg!(windows) => "active".to_string(),
+                    c => format!("state {c}"),
+                },
                 p.threads,
                 mon.cpu.get(&p.pid).copied().unwrap_or(0.0),
                 human_kb(p.rss_kb)
@@ -1227,6 +1278,12 @@ fn process_details<'a>(
         ));
     if let Some(pre) = &p.ld_preload {
         col = col.push(kv("Preload", pre.clone()));
+    }
+    if cfg!(windows) && p.exe.is_some() {
+        col = col.push(kv("Signed", p.trust.label()));
+    }
+    if let Some(from) = &p.origin {
+        col = col.push(kv("Came from", clip(from, 300)));
     }
     if p.tracer_pid != 0 {
         let tracer = snap.processes.get(&p.tracer_pid);
@@ -1298,7 +1355,7 @@ fn process_details<'a>(
                     .push(
                         Text::new(hash.clone())
                             .size(SMALL)
-                            .wrapping(iced::widget::text::Wrapping::Glyph)
+                            .wrapping(Wrapping::Glyph)
                             .width(Length::Fill),
                     );
             }
@@ -1628,7 +1685,7 @@ pub fn threats_page(sniffer: &Sniffer) -> Container<'_, Message, StyleType> {
                                 .padding([3, 12])
                                 .class(ButtonType::BorderedRound)
                                 .on_press(sec(SecurityMessage::ExportReport)),
-                            Text::new("Save a Markdown report: indicators, integrity, SSH activity, sessions, exposed ports, autostart inventory and timeline").size(SMALL),
+                            Text::new("Save a Markdown report: indicators, integrity, logins, sessions, exposed ports, autostart inventory and timeline").size(SMALL),
                             tooltip::Position::Bottom,
                         )
                         .class(ContainerType::Tooltip),
@@ -1805,7 +1862,11 @@ pub fn threats_page(sniffer: &Sniffer) -> Container<'_, Message, StyleType> {
                             )
                             .push(actions),
                     )
-                    .push(Text::new(x.detail.clone()).size(SMALL)),
+                    .push(
+                        Text::new(x.detail.clone())
+                            .size(SMALL)
+                            .wrapping(Wrapping::WordOrGlyph),
+                    ),
             )
             .padding([5, 8])
             .width(Length::Fill)
@@ -1852,12 +1913,27 @@ pub fn threats_page(sniffer: &Sniffer) -> Container<'_, Message, StyleType> {
     let mut inventory = Column::new().spacing(2);
     if let Some(d) = &mon.deep {
         let needle = f.search.to_ascii_lowercase();
-        for item in d.inventory.iter().filter(|i| {
-            needle.is_empty()
-                || format!("{} {} {}", i.kind, i.location, i.entry)
-                    .to_ascii_lowercase()
-                    .contains(&needle)
-        }) {
+        let items: Vec<_> = d
+            .inventory
+            .iter()
+            .filter(|i| {
+                needle.is_empty()
+                    || format!("{} {} {}", i.kind, i.location, i.entry)
+                        .to_ascii_lowercase()
+                        .contains(&needle)
+            })
+            .collect();
+        if items.len() > MAX_ROWS {
+            inventory = inventory.push(
+                Text::new(format!(
+                    "First {MAX_ROWS} of {} entries. The search above finds the others",
+                    items.len()
+                ))
+                .size(SMALL)
+                .class(TextType::Dimmed),
+            );
+        }
+        for item in items.into_iter().take(MAX_ROWS) {
             inventory = inventory.push(
                 Row::new()
                     .spacing(8)
@@ -1869,12 +1945,14 @@ pub fn threats_page(sniffer: &Sniffer) -> Container<'_, Message, StyleType> {
                     )
                     .push(
                         Text::new(clip(&item.location, 60))
+                            .wrapping(Wrapping::WordOrGlyph)
                             .size(SMALL)
                             .class(TextType::Dimmed)
                             .width(330),
                     )
                     .push(
                         Text::new(clip(&item.entry, 120))
+                            .wrapping(Wrapping::WordOrGlyph)
                             .size(SMALL)
                             .width(Length::Fill),
                     )
@@ -1907,16 +1985,32 @@ pub fn threats_page(sniffer: &Sniffer) -> Container<'_, Message, StyleType> {
 
     let content = Column::new()
         .spacing(10)
-        .push(Text::new(format!("Indicators ({})", findings.len())).size(FONT_SIZE_SUBTITLE).class(TextType::Subtitle))
+        .push(
+            Text::new(format!("Indicators ({})", findings.len()))
+                .size(FONT_SIZE_SUBTITLE)
+                .class(TextType::Subtitle),
+        )
         .push(list)
         .push(RuleType::Standard.horizontal(6))
-        .push(Text::new("Security timeline").size(FONT_SIZE_SUBTITLE).class(TextType::Subtitle))
+        .push(
+            Text::new("Security timeline")
+                .size(FONT_SIZE_SUBTITLE)
+                .class(TextType::Subtitle),
+        )
         .push(timeline)
         .push(RuleType::Standard.horizontal(6))
-        .push(Text::new("Logins & sessions").size(FONT_SIZE_SUBTITLE).class(TextType::Subtitle))
+        .push(
+            Text::new("Logins & sessions")
+                .size(FONT_SIZE_SUBTITLE)
+                .class(TextType::Subtitle),
+        )
         .push(sessions_view(snap, mon))
         .push(RuleType::Standard.horizontal(6))
-        .push(Text::new("Autostart & persistence inventory (cron, at, systemd, autostart, shell rc, udev, motd, APT hooks, NetworkManager, init.d, SSH keys, sudoers, kernel modules, programs in temp dirs, SSH logins)").size(FONT_SIZE_SUBTITLE).class(TextType::Subtitle))
+        .push(
+            Text::new(WORDS.inventory)
+                .size(FONT_SIZE_SUBTITLE)
+                .class(TextType::Subtitle),
+        )
         .push(inventory)
         .push(Space::new().height(10));
 
@@ -1927,7 +2021,7 @@ pub fn threats_page(sniffer: &Sniffer) -> Container<'_, Message, StyleType> {
     page_frame(sniffer, RunningPage::Threats, body)
 }
 
-/// One line on package integrity, SSH activity and logged-in users
+/// One line on the integrity of programs, network logins and logged-in users
 fn posture_line<'a>(snap: &SystemSnapshot, mon: &SecurityMonitor) -> Text<'a, StyleType> {
     let remote = snap.sessions.iter().filter(|s| s.is_remote()).count();
     let mut parts = vec![format!(
@@ -1938,19 +2032,15 @@ fn posture_line<'a>(snap: &SystemSnapshot, mon: &SecurityMonitor) -> Text<'a, St
     if let Some(d) = &mon.deep {
         let i = &d.integrity;
         if i.package_db {
-            parts.push(format!(
-                "Packages: {} running programs verified, {} modified, {} not from a package",
-                i.verified,
-                i.modified.len(),
-                i.unowned.len()
-            ));
+            parts.push(platform::integrity_line(i));
             alarm |= !i.modified.is_empty();
         }
         if d.auth_logs.is_empty() {
-            parts.push("SSH log: not readable".to_string());
+            parts.push(format!("{} logins: log not readable", WORDS.logins));
         } else {
             parts.push(format!(
-                "SSH: {} failed attempts from {} addresses, {} logins",
+                "{} logins: {} failed attempts from {} addresses, {} logins",
+                WORDS.logins,
                 d.ssh_failed_attempts,
                 d.ssh_failed_sources,
                 d.ssh_logins.len()
@@ -2024,7 +2114,7 @@ fn sessions_view<'a>(
     }
     if sessions.is_empty() {
         col = col.push(
-            Text::new("No login sessions recorded in /var/run/utmp")
+            Text::new(WORDS.no_sessions)
                 .size(SMALL)
                 .class(TextType::Dimmed),
         );
@@ -2032,9 +2122,14 @@ fn sessions_view<'a>(
     if let Some(d) = &mon.deep {
         col = col.push(Space::new().height(6)).push(
             Text::new(if d.auth_logs.is_empty() {
-                "SSH logins: authentication log not readable (needs the adm group or CAP_DAC_READ_SEARCH)".to_string()
+                format!("{} logins: {}", WORDS.logins, WORDS.logins_unreadable)
             } else {
-                format!("Recent SSH logins ({} in {})", d.ssh_logins.len(), d.auth_logs.join(", "))
+                format!(
+                    "{} logins ({} in {})",
+                    WORDS.logins,
+                    d.ssh_logins.len(),
+                    d.auth_logs.join(", ")
+                )
             })
             .size(SMALL)
             .class(TextType::Subtitle),
@@ -2050,7 +2145,7 @@ fn sessions_view<'a>(
         }
         if !d.auth_logs.is_empty() && d.ssh_logins.is_empty() {
             col = col.push(
-                Text::new("No SSH logins in the current logs")
+                Text::new(format!("No {} logins in the current logs", WORDS.logins))
                     .size(SMALL)
                     .class(TextType::Dimmed),
             );

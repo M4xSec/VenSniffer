@@ -217,7 +217,7 @@ pub const HOT_CPU_SCANS: u32 = 5;
 
 /// Identifier of an indicator tied to one running process: it ends with the process, so it is
 /// dismissed for this session only (see [`Finding::is_persistent`](crate::security::findings::Finding))
-fn pid_id(rule: &str, pid: u32) -> String {
+pub(crate) fn pid_id(rule: &str, pid: u32) -> String {
     format!("{rule}:pid:{pid}")
 }
 
@@ -255,7 +255,7 @@ fn either_name_in(p: &ProcessInfo, list: &[&str]) -> bool {
     name_in(&p.name, list) || name_in(p.exe_name(), list)
 }
 
-fn describe(p: &ProcessInfo) -> String {
+pub(crate) fn describe(p: &ProcessInfo) -> String {
     format!(
         "{} (pid {}, user {}) - {}",
         p.name,
@@ -711,7 +711,7 @@ fn capture_rules(snap: &SystemSnapshot, out: &mut Vec<Finding>) {
     }
 }
 
-fn network_rules(snap: &SystemSnapshot, out: &mut Vec<Finding>) {
+pub(crate) fn network_rules(snap: &SystemSnapshot, out: &mut Vec<Finding>) {
     for s in &snap.sockets {
         let owner = snap.owner(s);
         let who = owner.map_or_else(|| "unknown process".to_string(), describe);

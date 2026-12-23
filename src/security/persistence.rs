@@ -12,44 +12,14 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-use crate::security::authlog::{self, Login};
+use crate::security::authlog;
 use crate::security::findings::{Category, Finding, Severity, is_temp_path, suspicious_command};
-use crate::security::integrity::{self, IntegrityReport};
+use crate::security::integrity;
 use crate::security::procfs;
+use crate::security::report::{DeepScanReport, InventoryItem};
 
 /// Entries changed more recently than this are flagged for review
 const RECENT: Duration = Duration::from_hours(7 * 24);
-
-/// One autostart / persistence entry found on the system
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InventoryItem {
-    pub kind: &'static str,
-    pub location: String,
-    pub entry: String,
-    /// Days since the file was last modified
-    pub modified_days: Option<u64>,
-}
-
-/// Result of a deep scan
-#[derive(Debug, Clone, Default)]
-pub struct DeepScanReport {
-    pub findings: Vec<Finding>,
-    pub inventory: Vec<InventoryItem>,
-    /// Locations that exist but could not be read with the current privileges
-    pub unreadable: Vec<String>,
-    /// Highest pid probed for hidden processes (0 if the probe was skipped)
-    pub hidden_probe_max_pid: u32,
-    /// Running programs checked against their installation packages
-    pub integrity: IntegrityReport,
-    /// Authentication logs read for SSH activity
-    pub auth_logs: Vec<String>,
-    /// Successful SSH logins found in the authentication logs, newest first
-    pub ssh_logins: Vec<Login>,
-    /// Addresses with failed SSH logins, and the number of failed attempts
-    pub ssh_failed_sources: usize,
-    pub ssh_failed_attempts: usize,
-    pub duration_ms: u128,
-}
 
 /// Filesystem locations inspected by the deep scan (overridable for tests)
 #[derive(Debug, Clone)]

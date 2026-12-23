@@ -4,6 +4,8 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
+use crate::security::trust::Trust;
+
 /// `PF_KTHREAD` flag in `/proc/<pid>/stat`: the task is a kernel thread
 const PF_KTHREAD: u64 = 0x0020_0000;
 /// Clock ticks per second used by `/proc/<pid>/stat` (`USER_HZ`, 100 on all mainstream Linux ports)
@@ -51,6 +53,10 @@ pub struct ProcessInfo {
     pub fds_readable: bool,
     /// Pid of the process tracing this one with ptrace (debugger or injector), 0 if none
     pub tracer_pid: u32,
+    /// Signature of the executable (Windows)
+    pub trust: Trust,
+    /// Web address the executable was downloaded from (Windows)
+    pub origin: Option<String>,
 }
 
 impl ProcessInfo {
@@ -58,7 +64,7 @@ impl ProcessInfo {
     pub fn exe_name(&self) -> &str {
         self.exe
             .as_deref()
-            .and_then(|e| e.rsplit('/').next())
+            .and_then(|e| e.rsplit(if cfg!(windows) { '\\' } else { '/' }).next())
             .unwrap_or(&self.name)
     }
 
@@ -275,6 +281,8 @@ pub fn read_process(
         ld_preload,
         fds_readable,
         tracer_pid,
+        trust: Trust::Unknown,
+        origin: None,
     })
 }
 
@@ -354,7 +362,7 @@ pub fn read_pid_max(proc_root: &Path) -> u32 {
         .min(4_194_304)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(windows)))] // they look at Linux processes and rules
 #[allow(
     clippy::unwrap_used,
     clippy::similar_names,

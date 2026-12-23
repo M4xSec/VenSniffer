@@ -3,7 +3,6 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::IpAddr;
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, Weak};
 use std::time::{Duration, Instant};
@@ -938,7 +937,7 @@ impl Engine {
                     failed.retain(|_, t| start - *t < Duration::from_secs(3));
                     wanted.retain(|w| !failed.contains_key(w));
                     if !wanted.is_empty() {
-                        let found = finder.find(Path::new("/proc"), &wanted);
+                        let found = finder.find(&wanted);
                         for w in wanted {
                             if !found.iter().any(|o| (o.l4, o.local.1) == w) {
                                 failed.insert(w, start);

@@ -1206,3 +1206,21 @@ mod page {
         assert_eq!(shown(&s), [4, 5]);
     }
 }
+
+#[test]
+fn test_half_typed_field_gets_suggestions_not_an_error() {
+    use crate::packets::state::{PacketsMessage, PacketsState};
+    let mut st = PacketsState::new(true, 64, Vec::new(), "");
+    let type_and_wait = |st: &mut PacketsState, text: &str| {
+        let _ = st.update(PacketsMessage::Input(text.into()));
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        let _ = st.update(PacketsMessage::Tick);
+    };
+    type_and_wait(&mut st, "tls.hand");
+    assert!(st.error.is_some() && !st.suggestions.is_empty() && st.mistake().is_none());
+    // Enter means it is finished
+    let _ = st.update(PacketsMessage::Apply);
+    assert!(st.mistake().is_some());
+    type_and_wait(&mut st, "tcp.qqqq");
+    assert!(st.suggestions.is_empty() && st.mistake().is_some());
+}

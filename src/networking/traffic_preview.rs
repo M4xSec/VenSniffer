@@ -1,5 +1,6 @@
 use crate::gui::types::filters::Filters;
 use crate::location;
+use crate::networking::capture_library;
 use crate::networking::types::capture_context::{CaptureContext, CaptureSource, CaptureType};
 use crate::networking::types::my_device::MyDevice;
 use crate::utils::error_logger::{ErrorLogger, Location};
@@ -56,7 +57,7 @@ fn handle_devices_and_previews(
     pcap_tx: &std::sync::mpsc::SyncSender<(Result<PacketOwned, pcap::Error>, Option<Stat>)>,
 ) {
     let mut traffic_preview = TrafficPreview::default();
-    for dev in Device::list()
+    for dev in capture_library::devices()
         .unwrap_or_default()
         .into_iter()
         .filter(is_device_allowed)

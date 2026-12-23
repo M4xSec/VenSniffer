@@ -17,10 +17,12 @@ use crate::gui::types::filters::Filters;
 use crate::gui::types::ipfix_socket::{DEFAULT_IPFIX_ADDR, DEFAULT_IPFIX_PORT, MyIpfixSocket};
 use crate::gui::types::message::Message;
 use crate::gui::types::settings::Settings;
+use crate::networking::capture_library;
 use crate::networking::types::adapter_info::AdapterInfo;
 use crate::networking::types::capture_context::{CaptureSource, CaptureSourcePicklist};
 use crate::networking::types::my_device::MyDevice;
 use crate::security::findings::{Severity, Verdict};
+use crate::security::monitor::SecurityMessage;
 use crate::translations::translations::{address_translation, network_adapter_translation};
 use crate::translations::translations_3::{
     directory_translation, export_capture_translation, file_name_translation, port_translation,
@@ -129,9 +131,12 @@ fn selected_source_panel(sniffer: &Sniffer) -> Container<'_, Message, StyleType>
         {
             let name = device.get_name();
             match sniffer.adapters.get(name) {
-                Some(info) => col = col.push(dashboard::link_header(name, info)),
+                Some(info) => col = col.push(dashboard::link_header(device.label(), info)),
+                None if name.is_empty() => {
+                    col = col.push(Text::new("none").size(FONT_SIZE_SUBTITLE));
+                }
                 None => {
-                    col = col.push(Text::new(name.as_str()).size(FONT_SIZE_SUBTITLE));
+                    col = col.push(Text::new(device.label()).size(FONT_SIZE_SUBTITLE));
                 }
             }
             col = col.push(get_addresses_row(
@@ -275,7 +280,11 @@ fn preflight_panel(sniffer: &Sniffer) -> Container<'_, Message, StyleType> {
             },
         ))
         .push(line("This machine", machine, TextType::Standard))
-        .push(line("Kernel", kernel, TextType::Standard))
+        .push(line(
+            if cfg!(windows) { "Version" } else { "Kernel" },
+            kernel,
+            TextType::Standard,
+        ))
         .push(line("Default route", route, TextType::Standard))
         .push(line("DNS servers", dns, TextType::Standard))
         .push(line("Host security", security.0, security.1));
@@ -292,8 +301,11 @@ fn button_start(sniffer: &Sniffer, color_gradient: GradientType) -> Button<'_, M
         sniffer.conf.capture_source_picklist,
     ) {
         _ if !ready => "Select a source to start".to_string(),
+        (_, CaptureSourcePicklist::Device) if !capture_library::is_ready() => {
+            "▶   Open without packet capture".to_string()
+        }
         (CaptureSource::Device(d), CaptureSourcePicklist::Device) => {
-            format!("▶   Start capture on {}", d.get_name())
+            format!("▶   Start capture on {}", d.label())
         }
         (CaptureSource::File(_), _) => "▶   Analyze capture file".to_string(),
         (CaptureSource::Ipfix(_), _) => "▶   Start IPFIX collector".to_string(),
@@ -394,6 +406,9 @@ fn get_col_data_source(sniffer: &Sniffer, language: Language) -> Column<'_, Mess
 }
 
 fn get_col_adapter(sniffer: &Sniffer) -> Column<'_, Message, StyleType> {
+    if !capture_library::is_ready() {
+        return missing_library().height(Length::Fill);
+    }
     if sniffer.preview_charts.is_empty() {
         return Column::new().height(Length::Fill).push(center(
             Icon::get_hourglass(sniffer.dots_pulse.0.len()).size(60),
@@ -470,6 +485,7 @@ fn adapter_grid<'a>(
 }
 
 /// One adapter: kind, name, link state, addresses and its last 30 seconds of packets
+#[allow(clippy::too_many_lines)]
 fn adapter_card<'a>(
     sniffer: &'a Sniffer,
     dev: &'a MyDevice,
@@ -479,20 +495,21 @@ fn adapter_card<'a>(
 ) -> Button<'a, Message, StyleType> {
     let name = dev.get_name();
     let info = sniffer.adapters.get(name);
-    let (title, subtitle) = get_adapter_title_subtitle(dev);
     let up = info.and_then(AdapterInfo::is_up);
     let mut top = Row::new().spacing(8).align_y(Alignment::Center);
     if let Some(info) = info {
         top = top.push(dashboard::kind_badge(info));
     }
-    top = top
-        .push(
-            Text::new(title)
+    top = top.push(
+        Container::new(
+            Text::new(dev.label())
                 .class(TextType::Title)
                 .size(FONT_SIZE_SUBTITLE)
                 .wrapping(Wrapping::None),
         )
-        .push(Space::new().width(Length::Fill));
+        .width(Length::Fill)
+        .clip(true),
+    );
     if busiest {
         top = top.push(
             Container::new(
@@ -505,12 +522,14 @@ fn adapter_card<'a>(
             .class(ContainerType::Hud),
         );
     }
+    // the state has its own line with the description: next to a long name it would not fit
+    let mut about = Row::new().spacing(10);
     if let Some(up) = up {
         let mut state = if up { "● UP" } else { "● DOWN" }.to_string();
         if let Some(speed) = info.and_then(AdapterInfo::speed_label) {
             state = format!("{state} · {speed}");
         }
-        top = top.push(
+        about = about.push(
             Text::new(state)
                 .size(FONT_SIZE_FOOTER)
                 .class(if up {
@@ -521,7 +540,16 @@ fn adapter_card<'a>(
                 .wrapping(Wrapping::None),
         );
     }
-    let description = subtitle.or_else(|| info.map(|i| i.kind.explanation().to_string()));
+    let description = dev
+        .get_desc()
+        .cloned()
+        .or_else(|| info.map(|i| i.kind.explanation().to_string()));
+    about = about.push(description.map(|d| {
+        Text::new(d)
+            .size(FONT_SIZE_FOOTER)
+            .class(TextType::Dimmed)
+            .width(Length::Fill)
+    }));
 
     let traffic: iced::Element<Message, StyleType> = if chart.max_packets > 0.0 {
         Row::new()
@@ -560,7 +588,7 @@ fn adapter_card<'a>(
         Column::new()
             .spacing(7)
             .push(top)
-            .push(description.map(|d| Text::new(d).size(FONT_SIZE_FOOTER).class(TextType::Dimmed)))
+            .push(about)
             .push(get_addresses_row(dev.get_link_type(), dev.get_addresses()))
             .push(traffic),
     )
@@ -599,26 +627,42 @@ pub(crate) fn get_addresses_row(
     Some(row.wrap())
 }
 
-fn get_adapter_title_subtitle(my_dev: &MyDevice) -> (String, Option<String>) {
-    let mut title = String::new();
-    #[allow(unused_mut)]
-    let mut subtitle: Option<String> = None;
-    let name = my_dev.get_name();
-    match my_dev.get_desc() {
-        None => {
-            title.push_str(name);
-        }
-        Some(description) => {
-            #[cfg(not(target_os = "windows"))]
-            {
-                title.push_str(name);
-                subtitle = Some(description.to_owned());
-            }
-            #[cfg(target_os = "windows")]
-            title.push_str(description);
-        }
-    }
-    (title, subtitle)
+/// Opens the download page of the capture driver
+pub fn button_get_npcap<'a>() -> Button<'a, Message, StyleType> {
+    button(Text::new("Get Npcap").size(FONT_SIZE_SUBTITLE))
+        .padding([8, 18])
+        .on_press(Message::Security(SecurityMessage::OpenUrl(
+            "https://npcap.com/#download".to_string(),
+        )))
+}
+
+/// What the pages about packets need and how to get it, where the capture library is missing
+fn missing_library<'a>() -> Column<'a, Message, StyleType> {
+    let text = |t: &'static str| Text::new(t).size(FONT_SIZE_FOOTER).width(Length::Fill);
+    Column::new().push(
+        Container::new(
+            Column::new()
+                .spacing(12)
+                .push(
+                    Text::new("One thing is missing: Npcap")
+                        .size(FONT_SIZE_TITLE)
+                        .class(TextType::Title),
+                )
+                .push(text(
+                    "Windows cannot hand packets to a program by itself. Npcap adds that. It is the driver Wireshark and Nmap use, and it is free for personal use.",
+                ))
+                .push(text(
+                    "Install it with the default options. The adapters show up here as soon as it is done, without a restart.",
+                ))
+                .push(button_get_npcap())
+                .push(text(
+                    "Connections, Processes and Threats do not need it. Open them with the button on the right.",
+                )),
+        )
+        .padding(20)
+        .width(Length::Fill)
+        .class(ContainerType::BorderedRound),
+    )
 }
 
 fn get_col_import_pcap<'a>(

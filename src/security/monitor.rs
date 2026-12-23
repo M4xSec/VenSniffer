@@ -2,7 +2,6 @@
 //! the filters of the Connections, Processes and Threats pages
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,8 +12,9 @@ use crate::gui::types::message::Message;
 use crate::security::actions::{self, ProcAction};
 use crate::security::findings::{Category, Finding, Severity, Verdict};
 use crate::security::integrity;
-use crate::security::persistence::{DeepScanReport, ScanRoots, deep_scan};
+use crate::security::platform;
 use crate::security::procfs::{CLOCK_TICKS, ProcessInfo};
+use crate::security::report::DeepScanReport;
 use crate::security::rules::{self, HOT_CPU_PERCENT};
 use crate::security::snapshot::SystemSnapshot;
 use crate::security::sockets::{AddrScope, Direction, Proto};
@@ -74,6 +74,8 @@ pub enum SecurityMessage {
     Exported(Result<String, String>),
     /// Turns sound and desktop alerts for new high / critical indicators on or off
     ToggleAlerts(bool),
+    /// Starts the program again as administrator (Windows)
+    Elevate,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -227,18 +229,19 @@ pub(crate) async fn blocking<T: Send + 'static>(
 
 /// Opens a web page with the desktop's default browser
 fn open_url(url: &str) {
-    #[cfg(target_os = "linux")]
-    let opener = "xdg-open";
-    #[cfg(target_os = "macos")]
-    let opener = "open";
     #[cfg(windows)]
-    let opener = "explorer";
-    let _ = std::process::Command::new(opener)
-        .arg(url)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn();
+    vensniffer_windows::open_url(url);
+    #[cfg(not(windows))]
+    let _ = std::process::Command::new(if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    })
+    .arg(url)
+    .stdin(std::process::Stdio::null())
+    .stdout(std::process::Stdio::null())
+    .stderr(std::process::Stdio::null())
+    .spawn();
 }
 
 /// Asks where to save the report and writes it; `Err("")` when the dialog was cancelled
@@ -249,7 +252,7 @@ async fn save_report(report: String) -> Result<String, String> {
     );
     let file = rfd::AsyncFileDialog::new()
         .set_title("Save security report")
-        .set_directory(std::env::var("HOME").unwrap_or_default())
+        .set_directory(crate::utils::system_info::home_dir())
         .set_file_name(name)
         .add_filter("Markdown", &["md"])
         .save_file()
@@ -262,7 +265,8 @@ async fn save_report(report: String) -> Result<String, String> {
     Ok(path.display().to_string())
 }
 
-/// Shows a desktop notification (freedesktop `notify-send`) for a new serious indicator
+/// Shows a desktop notification (freedesktop `notify-send`, or the one of Windows) for a new
+/// serious indicator
 pub fn desktop_alert(f: &Finding) {
     #[cfg(target_os = "linux")]
     {
@@ -283,7 +287,12 @@ pub fn desktop_alert(f: &Finding) {
             .stderr(std::process::Stdio::null())
             .spawn();
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    vensniffer_windows::notify(
+        &format!("{} indicator", f.severity),
+        &format!("{}\n{}", f.title, f.detail),
+    );
+    #[cfg(not(any(target_os = "linux", windows)))]
     let _ = f;
 }
 
@@ -307,16 +316,11 @@ impl SecurityMonitor {
                 let mut tasks = Vec::new();
                 if !self.scan_running {
                     self.scan_running = true;
-                    tasks.push(Task::perform(
-                        blocking(|| {
-                            SystemSnapshot::scan(Path::new("/proc"), Path::new("/etc/passwd"))
-                        }),
-                        |res| {
-                            Message::Security(res.map_or(SecurityMessage::ScanFailed, |s| {
-                                SecurityMessage::Scanned(Arc::new(s))
-                            }))
-                        },
-                    ));
+                    tasks.push(Task::perform(blocking(platform::snapshot), |res| {
+                        Message::Security(res.map_or(SecurityMessage::ScanFailed, |s| {
+                            SecurityMessage::Scanned(Arc::new(s))
+                        }))
+                    }));
                 }
                 if self.deep.is_none() && !self.deep_running {
                     tasks.push(self.start_deep_scan());
@@ -374,6 +378,11 @@ impl SecurityMonitor {
             | SecurityMessage::ExportReport
             | SecurityMessage::Exported(_)) => return self.tool_message(msg),
             SecurityMessage::ToggleAlerts(b) => self.alerts_enabled = b,
+            SecurityMessage::Elevate => {
+                if platform::elevate() {
+                    return Task::done(Message::Quit);
+                }
+            }
         }
         Task::none()
     }
@@ -398,7 +407,7 @@ impl SecurityMonitor {
                         .as_ref()
                         .and_then(|s| s.processes.get(&pid))
                         .is_some_and(|p| p.kernel_thread);
-                    let res = actions::apply(Path::new("/proc"), pid, start, kernel_thread, action);
+                    let res = actions::apply(pid, start, kernel_thread, action);
                     self.push_event(
                         Severity::Info,
                         match &res {
@@ -423,14 +432,8 @@ impl SecurityMonitor {
                     return Task::none();
                 };
                 if self.hashing.insert((pid, start)) {
-                    // /proc/<pid>/exe is the file the process really runs, even if the path
-                    // on disk was replaced or deleted
                     return Task::perform(
-                        blocking(move || {
-                            integrity::sha256_file(
-                                &Path::new("/proc").join(pid.to_string()).join("exe"),
-                            )
-                        }),
+                        blocking(move || integrity::sha256_file(&platform::exe_file(pid)?)),
                         move |res| {
                             Message::Security(SecurityMessage::Hashed(pid, start, res.flatten()))
                         },
@@ -473,7 +476,7 @@ impl SecurityMonitor {
     pub fn report_markdown(&self) -> String {
         use std::fmt::Write;
         let cell = |s: &str| s.replace('|', "\\|").replace('\n', " ");
-        let host = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
+        let host = platform::hostname();
         let mut md = String::new();
         let _ = writeln!(md, "# VenSniffer security report\n");
         let _ = writeln!(
@@ -511,26 +514,28 @@ impl SecurityMonitor {
         }
         if let Some(deep) = &self.deep {
             let i = &deep.integrity;
-            let _ = writeln!(md, "## Package integrity\n");
+            let _ = writeln!(md, "## {}\n", platform::WORDS.integrity);
             if i.package_db {
-                let _ = writeln!(
-                    md,
-                    "{} running system program(s) match their package checksums, {} differ, {} belong to no package.\n",
-                    i.verified,
-                    i.modified.len(),
-                    i.unowned.len()
-                );
-                for (path, pkg) in &i.modified {
-                    let _ = writeln!(md, "- MODIFIED `{path}` (package {pkg})");
+                let _ = writeln!(md, "{}.\n", platform::integrity_line(i));
+                for (path, why) in &i.modified {
+                    let _ = if cfg!(windows) {
+                        writeln!(md, "- broken signature: `{path}` ({why})")
+                    } else {
+                        writeln!(md, "- MODIFIED `{path}` (package {why})")
+                    };
                 }
                 for path in &i.unowned {
-                    let _ = writeln!(md, "- not from a package: `{path}`");
+                    let _ = if cfg!(windows) {
+                        writeln!(md, "- unsigned: `{path}`")
+                    } else {
+                        writeln!(md, "- not from a package: `{path}`")
+                    };
                 }
                 md.push('\n');
             } else {
-                let _ = writeln!(md, "No dpkg package database on this system.\n");
+                let _ = writeln!(md, "{}\n", platform::WORDS.integrity_none);
             }
-            let _ = writeln!(md, "## SSH activity\n");
+            let _ = writeln!(md, "## {} logins\n", platform::WORDS.logins);
             if deep.auth_logs.is_empty() {
                 let _ = writeln!(md, "No readable authentication log.\n");
             } else {
@@ -695,7 +700,7 @@ impl SecurityMonitor {
 
     fn start_deep_scan(&mut self) -> Task<Message> {
         self.deep_running = true;
-        Task::perform(blocking(|| deep_scan(&ScanRoots::default())), |res| {
+        Task::perform(blocking(platform::deep_scan), |res| {
             Message::Security(SecurityMessage::DeepScanned(Arc::new(
                 res.unwrap_or_default(),
             )))
@@ -795,7 +800,7 @@ impl SecurityMonitor {
         self.hot_scans
             .retain(|pid, _| self.cpu.get(pid).is_some_and(|c| *c >= HOT_CPU_PERCENT));
 
-        let findings = rules::evaluate(&snap, &self.hot_scans);
+        let findings = platform::evaluate(&snap, &self.hot_scans);
         let current: HashMap<String, String> = findings
             .iter()
             .map(|f| (f.id.clone(), f.title.clone()))
@@ -929,7 +934,7 @@ impl SecurityMonitor {
             self.push_event(
                 active.iter().map(|f| f.severity).max().unwrap_or(Severity::Info),
                 format!(
-                    "Deep scan finished in {:.1} s: {} indicator(s), {} autostart entries inventoried, {} running programs verified against their packages",
+                    "Deep scan finished in {:.1} s: {} indicator(s), {} autostart entries inventoried, {} running programs verified",
                     Duration::from_millis(u64::try_from(report.duration_ms).unwrap_or(u64::MAX)).as_secs_f64(),
                     active.len(),
                     report.inventory.len(),
@@ -1047,7 +1052,7 @@ impl SecurityMonitor {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(windows)))] // they look at Linux processes and rules
 #[allow(
     clippy::unwrap_used,
     clippy::similar_names,
@@ -1371,16 +1376,10 @@ mod live_report {
     #[ignore = "diagnostic: prints what the rules report on this machine"]
     fn print_live_report() {
         let mut m = SecurityMonitor::default();
-        m.apply_scan(Arc::new(SystemSnapshot::scan(
-            Path::new("/proc"),
-            Path::new("/etc/passwd"),
-        )));
+        m.apply_scan(Arc::new(platform::snapshot()));
         std::thread::sleep(std::time::Duration::from_secs(2));
-        m.apply_scan(Arc::new(SystemSnapshot::scan(
-            Path::new("/proc"),
-            Path::new("/etc/passwd"),
-        )));
-        let deep = deep_scan(&ScanRoots::default());
+        m.apply_scan(Arc::new(platform::snapshot()));
+        let deep = platform::deep_scan();
         let snap = m.snapshot.clone().unwrap();
         println!(
             "scan {} ms, {} procs, {} sockets, visibility {:?}",

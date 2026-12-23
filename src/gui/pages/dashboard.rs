@@ -20,8 +20,9 @@ use crate::networking::types::data_info::DataInfo;
 use crate::networking::types::data_info_host::DataInfoHost;
 use crate::networking::types::data_representation::{DataRepr, DataUnit};
 use crate::security::findings::{Severity, Verdict};
+use crate::translations::translations::traffic_rate_translation;
 use iced::widget::text::Wrapping;
-use iced::widget::{Column, Container, Row, Space, Text, button};
+use iced::widget::{Column, Container, Row, Space, Text, button, responsive};
 use iced::{Alignment, Color, Element, Length};
 
 /// Colours of the share bars, after the incoming and outgoing colours of the theme
@@ -107,14 +108,16 @@ fn legend_line<'a>(
                 .size(FONT_SIZE_FOOTER)
                 .class(class)
                 .align_x(Alignment::End)
-                .width(58),
+                .wrapping(Wrapping::None)
+                .width(50),
         )
         .push(
             Text::new(data_repr.formatted_string(value))
                 .size(FONT_SIZE_FOOTER)
                 .class(class)
                 .align_x(Alignment::End)
-                .width(92),
+                .wrapping(Wrapping::None)
+                .width(78),
         )
 }
 
@@ -141,6 +144,7 @@ fn tile(content: Column<'_, Message, StyleType>) -> Container<'_, Message, Style
         .padding([8, 12])
         .width(Length::FillPortion(1))
         .height(Length::Fill)
+        .clip(true)
         .class(ContainerType::BorderedRound)
 }
 
@@ -299,12 +303,10 @@ fn security_tile(sniffer: &Sniffer) -> Container<'_, Message, StyleType> {
     let counts = mon.severity_counts();
     let mut chips = Row::new().spacing(5);
     for (severity, count) in Severity::ALL.iter().zip(counts).rev() {
-        if *severity == Severity::Info {
+        if *severity == Severity::Info || count == 0 {
             continue;
         }
-        let class = if count == 0 {
-            TextType::Dimmed
-        } else if *severity >= Severity::High {
+        let class = if *severity >= Severity::High {
             TextType::Danger
         } else {
             TextType::Standard
@@ -321,15 +323,6 @@ fn security_tile(sniffer: &Sniffer) -> Container<'_, Message, StyleType> {
         );
     }
     col = col.push(chips);
-    if let Some((listening, public)) = mon.exposure() {
-        col = col.push(
-            Text::new(format!(
-                "{listening} port(s) reachable from the network · {public} internet connection(s)"
-            ))
-            .size(FONT_SIZE_FOOTER)
-            .class(TextType::Dimmed),
-        );
-    }
     let open = |label: &'static str, page: RunningPage| {
         button(Text::new(label).size(FONT_SIZE_FOOTER))
             .padding([2, 9])
@@ -341,8 +334,18 @@ fn security_tile(sniffer: &Sniffer) -> Container<'_, Message, StyleType> {
             .spacing(6)
             .push(open("Threats ▸", RunningPage::Threats))
             .push(open("Connections ▸", RunningPage::Connections))
-            .push(open("Processes ▸", RunningPage::Processes)),
+            .push(open("Processes ▸", RunningPage::Processes))
+            .wrap(),
     );
+    if let Some((listening, public)) = mon.exposure() {
+        col = col.push(
+            Text::new(format!(
+                "{listening} port(s) reachable from the network · {public} internet connection(s)"
+            ))
+            .size(FONT_SIZE_FOOTER)
+            .class(TextType::Dimmed),
+        );
+    }
     tile(col)
 }
 
@@ -364,6 +367,7 @@ fn rate_chip(
     avg: f32,
     peak: f32,
     unit: DataUnit,
+    details: bool,
 ) -> Container<'_, Message, StyleType> {
     let repr = DataRepr {
         data_unit: unit,
@@ -386,22 +390,30 @@ fn rate_chip(
                     .size(FONT_SIZE_BODY)
                     .wrapping(Wrapping::None),
             )
-            .push(
+            .push(details.then(|| {
                 Text::new(format!("avg {} · peak {}", fmt(avg), fmt(peak)))
                     .size(FONT_SIZE_FOOTER)
                     .class(TextType::Dimmed)
-                    .wrapping(Wrapping::None),
-            ),
+                    .wrapping(Wrapping::None)
+            })),
     )
     .padding([3, 9])
     .class(ContainerType::Hud)
 }
 
-/// Title, live incoming / outgoing statistics and the window selector above the chart
-pub fn chart_header<'a>(
-    sniffer: &'a Sniffer,
-    title: Text<'a, StyleType>,
-) -> Row<'a, Message, StyleType> {
+/// Title, live incoming / outgoing statistics and the window selector above the chart. The averages
+/// and peaks are left out where they would push the selector out of sight
+pub fn chart_header(sniffer: &Sniffer) -> Element<'_, Message, StyleType> {
+    const DETAILS_FROM: f32 = 960.0;
+    Container::new(responsive(|size| {
+        chart_header_row(sniffer, size.width >= DETAILS_FROM).into()
+    }))
+    .height(46)
+    .into()
+}
+
+fn chart_header_row(sniffer: &Sniffer, details: bool) -> Row<'_, Message, StyleType> {
+    let title = traffic_rate_translation(sniffer.conf.settings.language);
     let chart = &sniffer.traffic_chart;
     let unit = sniffer.conf.data_repr.data_unit;
     let (now_in, now_out) = chart.current_rates(unit);
@@ -437,6 +449,7 @@ pub fn chart_header<'a>(
             avg(tot.incoming_data(totals)),
             peak_in,
             unit,
+            details,
         ))
         .push(rate_chip(
             "▲ OUT",
@@ -445,6 +458,7 @@ pub fn chart_header<'a>(
             avg(tot.outgoing_data(totals)),
             peak_out,
             unit,
+            details,
         ))
         .push(Space::new().width(Length::Fill));
     if chart.is_live_capture {

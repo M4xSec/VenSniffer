@@ -11,7 +11,7 @@ use iced::{Task, window};
     name = VENSNIFFER_LOWERCASE,
     bin_name = VENSNIFFER_LOWERCASE,
     version = APP_VERSION,
-    about = "Real-time network traffic monitor and Linux intrusion detector"
+    about = "Real-time network traffic monitor and intrusion detector for Linux and Windows"
 )]
 pub(crate) struct Args {
     /// Start sniffing packets from the supplied network adapter

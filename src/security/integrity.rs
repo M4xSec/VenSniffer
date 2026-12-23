@@ -11,18 +11,7 @@ use std::path::{Path, PathBuf};
 
 use md5::{Digest, Md5};
 
-/// Result of verifying the running programs against the package database
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct IntegrityReport {
-    /// The dpkg database was found (otherwise nothing could be verified)
-    pub package_db: bool,
-    /// Executables whose checksum matched their package
-    pub verified: usize,
-    /// `(path, package)` of executables whose content differs from the package
-    pub modified: Vec<(String, String)>,
-    /// Executables in system directories that no package installed
-    pub unowned: Vec<String>,
-}
+use crate::security::report::IntegrityReport;
 
 /// Directories whose programs are expected to come from a package
 const PACKAGED_DIRS: &[&str] = &[

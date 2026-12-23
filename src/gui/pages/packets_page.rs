@@ -268,7 +268,7 @@ fn filter_bar<'a>(st: &'a PacketsState, core: &Core) -> El<'a> {
     .padding([4, 9])
     .size(S + 1.0)
     .width(Length::Fill)
-    .class(if st.error.is_some() {
+    .class(if st.mistake().is_some() {
         TextInputType::Error
     } else if st.applied.is_empty() {
         TextInputType::Standard
@@ -320,7 +320,7 @@ fn filter_bar<'a>(st: &'a PacketsState, core: &Core) -> El<'a> {
     };
 
     // the line below helps with whatever is going on: a mistake, typing, or nothing in particular
-    let help: El = if let Some(e) = &st.error {
+    let help: El = if let Some(e) = st.mistake() {
         let mut r = Row::new()
             .spacing(8)
             .align_y(Alignment::Center)

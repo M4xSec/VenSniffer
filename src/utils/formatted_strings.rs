@@ -128,20 +128,25 @@ pub fn get_logs_file_path() -> Option<String> {
     Some(conf.to_str()?.to_string())
 }
 
+/// A program with a window has no output on Windows. With arguments it was started from a terminal,
+/// so it answers there, and otherwise what it prints goes to the logs file
 #[cfg(all(windows, not(debug_assertions)))]
-pub fn redirect_stdout_stderr_to_file()
--> Option<(gag::Redirect<std::fs::File>, gag::Redirect<std::fs::File>)> {
-    if let Ok(logs_file) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(get_logs_file_path()?)
-    {
-        return Some((
-            gag::Redirect::stdout(logs_file.try_clone().ok()?).ok()?,
-            gag::Redirect::stderr(logs_file).ok()?,
-        ));
+pub fn connect_output() {
+    if std::env::args_os().len() > 1 && vensniffer_windows::attach_console() {
+        return;
     }
-    None
+    if let Some(path) = get_logs_file_path() {
+        if let Some(dir) = std::path::Path::new(&path).parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Ok(file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
+            vensniffer_windows::redirect_output(file);
+        }
+    }
 }
 
 pub fn clip_text(text: &str, max_chars: usize) -> String {

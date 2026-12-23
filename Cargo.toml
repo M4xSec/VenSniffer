@@ -1,7 +1,7 @@
 [package]
 name = "vensniffer"
-version = "1.6.0"
-description = "Real-time network traffic monitor and Linux intrusion detector"
+version = "1.7.0"
+description = "Real-time network traffic monitor, packet analyzer and intrusion detector for Linux and Windows"
 readme = "README.md"
 keywords = ["filter", "network", "packet", "sniffer", "gui"]
 categories = ["visualization", "gui", "network-programming"]
@@ -69,7 +69,6 @@ rodio = { version = "0.23.0", default-features = false, features = ["mp3", "play
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 splines = "5.0.0"
-surge-ping = "0.9.1"
 tokio = { version = "1.54.1", features = ["macros", "fs"] }
 toml = "1.2.1"
 sha2 = "0.10"
@@ -85,8 +84,12 @@ regex = "1.13"
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.31", default-features = false, features = ["signal"] }
 
+[target.'cfg(not(windows))'.dependencies]
+surge-ping = "0.9.1"
+
 [target.'cfg(windows)'.dependencies]
-gag = "1.0.0"
+vensniffer-windows = { path = "lib/vensniffer-windows", version = "0.1.0" }
+winreg = "0.55"
 
 #───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -98,6 +101,7 @@ serial_test = { version = "4.0.1", default-features = false }
 #───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 [build-dependencies]
+winresource = "0.1.34"
 
 vensniffer-packet-parser = { path = "lib/vensniffer-packet-parser", version = "0.2.1", default-features = false }
 
@@ -105,8 +109,6 @@ phf_codegen = "0.14.0"
 phf_shared = "0.14.0"
 rustrict = { version = "0.7.39", default-features = false, features = ["censor"] }
 
-[target.'cfg(windows)'.build-dependencies]
-winresource = "0.1.34"
 
 #═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 
@@ -185,7 +187,7 @@ include = [".\\resources\\packaging\\windows\\setup.wxs"]
 #═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 
 [workspace]
-members = [".", "lib/vensniffer-packet-parser"]
+members = [".", "lib/vensniffer-packet-parser", "lib/vensniffer-windows"]
 default-members = [".", "lib/vensniffer-packet-parser"]
 
 #───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -10,12 +10,33 @@ use crate::packets::tree::{Mood, Node, Val};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 
+/// How to get the program that does the deep decode
+const INSTALL: &str = if cfg!(windows) {
+    "tshark was not found. It comes with Wireshark, from wireshark.org"
+} else {
+    "tshark is not installed. Install it with: sudo apt install tshark"
+};
+
 /// Finds a program in the usual places
 pub fn find(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
+    #[cfg(windows)]
+    let (name, usual) = (
+        format!("{name}.exe"),
+        ["ProgramFiles", "ProgramFiles(x86)"]
+            .into_iter()
+            .filter_map(std::env::var_os)
+            .map(|p| PathBuf::from(p).join("Wireshark")),
+    );
+    #[cfg(not(windows))]
+    let name = name.to_string();
+    #[cfg(not(windows))]
+    let usual = ["/usr/bin", "/usr/local/bin"]
+        .into_iter()
+        .map(PathBuf::from);
     std::env::split_paths(&path)
-        .chain([PathBuf::from("/usr/bin"), PathBuf::from("/usr/local/bin")])
-        .map(|d| d.join(name))
+        .chain(usual)
+        .map(|d| d.join(&name))
         .find(|p| p.is_file())
 }
 
@@ -28,6 +49,8 @@ impl Scratch {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
         let dir = std::env::temp_dir().join(format!("vensniffer-{}-{stamp:x}", std::process::id()));
+        // the temporary folder of Windows is private to the user already
+        #[cfg_attr(windows, allow(unused_mut))]
         let mut b = std::fs::DirBuilder::new();
         #[cfg(unix)]
         {
@@ -53,9 +76,14 @@ pub fn decode(
     keylog: Option<&Path>,
     frame: &[u8],
 ) -> Result<Vec<Node>, String> {
-    let tshark = find("tshark")
-        .ok_or("tshark is not installed. Install it with: sudo apt install tshark")?;
+    let tshark = find("tshark").ok_or(INSTALL)?;
     let mut c = Command::new(tshark);
+    #[cfg(windows)]
+    {
+        // no console window
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000);
+    }
     c.arg("-r").arg(file).args([
         "-n",
         "-T",

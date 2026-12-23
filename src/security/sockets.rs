@@ -510,6 +510,7 @@ mod tests {
         assert_eq!(AddrScope::of(ip("1.1.1.1")), AddrScope::Public);
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn test_real_proc_net_is_readable() {
         let sockets = scan_sockets(Path::new("/proc"));

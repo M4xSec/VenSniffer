@@ -983,6 +983,12 @@ impl PacketsState {
         })
     }
 
+    /// What is wrong with the filter. A field that is only half typed is no mistake yet, as long as
+    /// there is something to suggest for it
+    pub fn mistake(&self) -> Option<&FilterError> {
+        self.error.as_ref().filter(|_| self.suggestions.is_empty())
+    }
+
     #[allow(clippy::too_many_lines)]
     pub fn update(&mut self, message: PacketsMessage) -> Task<Message> {
         match message {

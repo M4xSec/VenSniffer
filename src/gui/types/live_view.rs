@@ -89,13 +89,8 @@ impl OverviewView {
 
 /// Protocols of the protocol mix, in display order
 pub const PROTOCOL_LABELS: [&str; 5] = ["TCP", "UDP", "ICMP", "IGMP", "ARP"];
-/// Where traffic goes, in display order
-pub const SCOPE_LABELS: [&str; 4] = [
-    "Internet",
-    "Local network",
-    "Multicast/broadcast",
-    "Loopback",
-];
+/// Where traffic goes, in display order. Broadcast counts as multicast to everybody
+pub const SCOPE_LABELS: [&str; 4] = ["Internet", "Local network", "Multicast", "Loopback"];
 
 fn protocol_index(protocol: Protocol) -> usize {
     match protocol {

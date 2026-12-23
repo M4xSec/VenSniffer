@@ -2,13 +2,14 @@ use crate::gui::types::conf::Conf;
 use crate::gui::types::filters::Filters;
 use crate::gui::types::ipfix_socket::MyIpfixSocket;
 use crate::location;
+use crate::networking::capture_library;
 use crate::networking::types::my_device::MyDevice;
 use crate::translations::translations::network_adapter_translation;
 use crate::translations::translations_4::capture_file_translation;
 use crate::translations::translations_6::ipfix_collector_translation;
 use crate::translations::types::language::Language;
 use crate::utils::error_logger::{ErrorLogger, Location};
-use pcap::{Active, Address, Capture, Device, Error, Packet, Savefile, Stat};
+use pcap::{Active, Address, Capture, Error, Packet, Savefile, Stat};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
@@ -175,6 +176,7 @@ impl CaptureType {
     }
 
     fn from_device(device: &MyDevice) -> Result<Self, String> {
+        capture_library::check()?;
         let inactive = Capture::from_device(device.to_pcap_device()).map_err(|e| e.to_string())?;
         let cap = inactive
             .promisc(false)
@@ -190,6 +192,7 @@ impl CaptureType {
     }
 
     fn from_file(file: &MyPcapImport) -> Result<Self, String> {
+        capture_library::check()?;
         Ok(Self::Offline(
             Capture::from_file(&file.path).map_err(|e| e.to_string())?,
         ))
@@ -272,7 +275,10 @@ impl CaptureSource {
         match self {
             Self::Device(my_device) => {
                 let mut addresses = Vec::new();
-                for dev in Device::list().log_err(location!()).unwrap_or_default() {
+                for dev in capture_library::devices()
+                    .log_err(location!())
+                    .unwrap_or_default()
+                {
                     if matches!(
                         my_device.get_link_type(),
                         Some(LinkType::LinuxSll(_) | LinkType::LinuxSll2(_))
@@ -314,11 +320,11 @@ impl CaptureSource {
         }
     }
 
-    #[cfg(target_os = "windows")]
-    pub fn get_desc(&self) -> Option<String> {
+    /// The name to show, where [`Self::get_name`] is the one the system uses
+    pub fn label(&self) -> String {
         match self {
-            Self::Device(device) => device.get_desc().cloned(),
-            Self::File(_) | Self::Ipfix(_) => None,
+            Self::Device(device) => device.label().to_string(),
+            Self::File(_) | Self::Ipfix(_) => self.get_name(),
         }
     }
 
@@ -402,7 +408,7 @@ impl MyIpfixCollector {
         };
 
         let mut seen = HashSet::new();
-        self.unspecified_bound_addresses = Device::list()
+        self.unspecified_bound_addresses = capture_library::devices()
             .log_err(location!())
             .unwrap_or_default()
             .into_iter()

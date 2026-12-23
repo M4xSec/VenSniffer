@@ -1,16 +1,24 @@
 use std::net::IpAddr;
-use std::sync::atomic::{AtomicU16, Ordering};
-use std::sync::{Arc, OnceLock};
 use std::time::Duration;
+#[cfg(not(windows))]
+use std::{
+    sync::atomic::{AtomicU16, Ordering},
+    sync::{Arc, OnceLock},
+};
 
+#[cfg(not(windows))]
 use surge_ping::{Client, Config, ICMP, PingIdentifier, PingSequence, SurgeError};
 
 const PING_TIMEOUT: Duration = Duration::from_secs(2);
+#[cfg(not(windows))]
 const PING_PAYLOAD: [u8; 8] = [0; 8];
 const PING_COUNT: usize = 3;
 
+#[cfg(not(windows))]
 static IPV4_CLIENT: OnceLock<Arc<Client>> = OnceLock::new();
+#[cfg(not(windows))]
 static IPV6_CLIENT: OnceLock<Arc<Client>> = OnceLock::new();
+#[cfg(not(windows))]
 static PING_SEQUENCE: AtomicU16 = AtomicU16::new(0);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,6 +28,33 @@ pub enum LatencyStatus {
     Failed(String),
 }
 
+#[cfg(windows)]
+pub async fn measure_latency(ip: IpAddr) -> LatencyStatus {
+    let work = move || {
+        let mut sum = Duration::ZERO;
+        let mut received = 0;
+        let mut last_error = String::new();
+        for _ in 0..PING_COUNT {
+            match vensniffer_windows::ping(ip, PING_TIMEOUT) {
+                Ok(t) => {
+                    sum += t;
+                    received += 1;
+                }
+                Err(e) => last_error = e,
+            }
+        }
+        if received == 0 {
+            LatencyStatus::Failed(last_error)
+        } else {
+            LatencyStatus::Measured(sum / received)
+        }
+    };
+    crate::security::monitor::blocking(work)
+        .await
+        .unwrap_or_else(|| LatencyStatus::Failed("No reply".to_string()))
+}
+
+#[cfg(not(windows))]
 pub async fn measure_latency(ip: IpAddr) -> LatencyStatus {
     let client = match client_for(ip) {
         Ok(client) => client,
@@ -52,6 +87,7 @@ pub async fn measure_latency(ip: IpAddr) -> LatencyStatus {
     }
 }
 
+#[cfg(not(windows))]
 fn client_for(ip: IpAddr) -> Result<Arc<Client>, String> {
     let (cell, kind) = match ip {
         IpAddr::V4(_) => (&IPV4_CLIENT, ICMP::V4),
@@ -66,6 +102,7 @@ fn client_for(ip: IpAddr) -> Result<Arc<Client>, String> {
     Ok(Arc::clone(cell.get_or_init(|| client)))
 }
 
+#[cfg(not(windows))]
 fn latency_client(kind: ICMP) -> Result<Arc<Client>, String> {
     let config = match kind {
         ICMP::V4 => Config::default(),
@@ -77,16 +114,18 @@ fn latency_client(kind: ICMP) -> Result<Arc<Client>, String> {
         .map_err(|error| error.to_string())
 }
 
+#[cfg(not(windows))]
 fn ping_identifier() -> PingIdentifier {
     #[allow(clippy::cast_possible_truncation)]
     PingIdentifier(std::process::id() as u16)
 }
 
+#[cfg(not(windows))]
 fn next_sequence() -> PingSequence {
     PingSequence(PING_SEQUENCE.fetch_add(1, Ordering::Relaxed))
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(windows)))]
 mod tests {
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 

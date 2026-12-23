@@ -1,96 +1,71 @@
-<?xml version="1.0" encoding="windows-1252"?>
-
-<?if $(sys.BUILDARCH) = x64 or $(sys.BUILDARCH) = arm64 ?>
-    <?define PlatformProgramFilesFolder = "ProgramFiles64Folder" ?>
-<?else ?>
-    <?define PlatformProgramFilesFolder = "ProgramFilesFolder" ?>
-<?endif ?>
-
+<?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
     <Product
         Id="*"
         Name="VenSniffer"
-        UpgradeCode="5B278A66-B7C7-4C54-8C2A-35125AC70F4F"
+        UpgradeCode="D440C9A4-CDC0-4F53-80BC-13FF7BA38D26"
         Manufacturer="Venexy"
         Language="1033"
         Codepage="1252"
         Version="$(var.Version)"
     >
-        <Package Id="*"
+        <Package
             Keywords="Installer"
             Description="Real-time network traffic monitor and intrusion detector"
             Manufacturer="Venexy"
-            InstallerVersion="450"
+            InstallerVersion="500"
             Languages="1033"
             Compressed="yes"
             InstallScope="perMachine"
             SummaryCodepage="1252"
         />
-
-        <MajorUpgrade
-            Schedule="afterInstallInitialize"
-            DowngradeErrorMessage="A newer version of [ProductName] is already installed. Setup will now exit."
-        />
-
-        <Media Id="1" Cabinet="media1.cab" EmbedCab="yes" DiskPrompt="CD-ROM #1"/>
-        <Property Id="DiskPrompt" Value="VenSniffer Installation"/>
+        <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed. Setup will now exit."/>
+        <Condition Message="[ProductName] needs Windows 10 or later.">Installed OR VersionNT64 &gt;= 603</Condition>
+        <Media Id="1" Cabinet="media1.cab" EmbedCab="yes"/>
 
         <Directory Id="TARGETDIR" Name="SourceDir">
-            <Directory Id="$(var.PlatformProgramFilesFolder)" Name="PFiles">
+            <Directory Id="ProgramFiles64Folder">
                 <Directory Id="APPLICATIONFOLDER" Name="VenSniffer">
-
-                    <Component Id="License" Guid="5172BA79-4096-415B-A8CD-843A10EC14F8">
-                        <File Id="LicenseFile" Name="License.txt" DiskId="1" Source="resources\packaging\LICENSE" KeyPath="yes"/>
+                    <Component Id="License" Guid="8CB4EA82-E74F-4862-980E-5C67C816E402" Win64="yes">
+                        <File Id="LicenseFile" Name="License.txt" Source="resources/packaging/LICENSE" KeyPath="yes"/>
                     </Component>
-
-                    <Component Id="binary0" Guid="F422743A-CF7A-48A0-BCF9-87AAC67277B6">
-                        <File
-                            Id="exe0"
-                            Name="vensniffer.exe"
-                            DiskId="1"
-                            Source="$(var.CargoTargetBinDir)/vensniffer.exe"
-                            KeyPath="yes"
-                        />
+                    <Component Id="binary0" Guid="65229EB4-833F-4A8E-B040-A42190E4F3B6" Win64="yes">
+                        <File Id="exe0" Name="vensniffer.exe" Source="$(var.Exe)" KeyPath="yes"/>
                     </Component>
-                    <Component Id="Path" Guid="D7E86B9F-C575-4A1F-90FD-DE3E6EC2F345" KeyPath="yes">
-                        <Environment
-                            Id="PATH"
-                            Name="PATH"
-                            Value="[APPLICATIONFOLDER]"
-                            Permanent="no"
-                            Part="last"
-                            Action="set"
-                            System="yes"
-                        />
-                    </Component>
-                </Directory>
-            </Directory>
-
-            <Directory Id="ProgramMenuFolder">
-                <Directory Id="ApplicationProgramsFolder" Name="VenSniffer">
-                    <Component Id="StartMenuShortcut" Guid="A6935254-346B-4F51-A343-61152C542385">
-                        <Shortcut
-                            Id="ApplicationStartMenuShortcut"
-                            Name="VenSniffer"
-                            Description="Real-time network traffic monitor and intrusion detector"
-                            Target="[APPLICATIONFOLDER]vensniffer.exe"
-                            WorkingDirectory="APPLICATIONFOLDER"
-                        />
-                        <RemoveFolder Id="ApplicationProgramsFolder" On="uninstall"/>
+                    <!-- wixl knows no Environment element: build.sh adds the PATH entry to this component -->
+                    <Component Id="Path" Guid="00002996-3F7B-48F3-9808-674CB554E2E2" Win64="yes">
                         <RegistryValue
-                            Root="HKCU"
-                            Key="Software\Venexy\VenSniffer\StartMenuShortcut"
-                            Name="installed"
-                            Type="integer"
-                            Value="1"
+                            Root="HKLM"
+                            Key="Software\Venexy\VenSniffer"
+                            Name="path"
+                            Type="string"
+                            Value="[APPLICATIONFOLDER]"
                             KeyPath="yes"
                         />
                     </Component>
                 </Directory>
             </Directory>
-
-            <Directory Id="DesktopFolder" Name="Desktop">
-                <Component Id="DesktopShortcut" Guid="CC626561-BCE9-4A94-BE89-6A042CDE2C08">
+            <Directory Id="ProgramMenuFolder">
+                <Component Id="StartMenuShortcut" Guid="EBCF5AF7-D91C-43A3-B923-F43CDE3B369E" Win64="yes">
+                    <Shortcut
+                        Id="ApplicationStartMenuShortcut"
+                        Name="VenSniffer"
+                        Description="Real-time network traffic monitor and intrusion detector"
+                        Target="[APPLICATIONFOLDER]vensniffer.exe"
+                        WorkingDirectory="APPLICATIONFOLDER"
+                    />
+                    <RegistryValue
+                        Root="HKCU"
+                        Key="Software\Venexy\VenSniffer\StartMenuShortcut"
+                        Name="installed"
+                        Type="integer"
+                        Value="1"
+                        KeyPath="yes"
+                    />
+                </Component>
+            </Directory>
+            <Directory Id="DesktopFolder">
+                <Component Id="DesktopShortcut" Guid="CE34B2BC-4D64-4F63-9688-A229EE8FB764" Win64="yes">
                     <Shortcut
                         Id="ApplicationDesktopShortcut"
                         Name="VenSniffer"
@@ -98,7 +73,6 @@
                         Target="[APPLICATIONFOLDER]vensniffer.exe"
                         WorkingDirectory="APPLICATIONFOLDER"
                     />
-                    <RemoveFolder Id="DesktopFolder" On="uninstall"/>
                     <RegistryValue
                         Root="HKCU"
                         Key="Software\Venexy\VenSniffer\DesktopShortcut"
@@ -111,84 +85,36 @@
             </Directory>
         </Directory>
 
-        <Feature
-            Id="Binaries"
-            Title="Application"
-            Description="Installs all binaries and the license."
-            Level="1"
-            ConfigurableDirectory="APPLICATIONFOLDER"
-            AllowAdvertise="no"
-            Display="expand"
-            Absent="disallow"
-        >
+        <!-- Leave parts out with: msiexec /i VenSniffer.msi ADDLOCAL=Binaries,StartMenu -->
+        <Feature Id="Binaries" Title="Application" Level="1" ConfigurableDirectory="APPLICATIONFOLDER">
             <ComponentRef Id="License"/>
             <ComponentRef Id="binary0"/>
-
-            <Feature
-                Id="Environment"
-                Title="PATH Environment Variable"
-                Description="Add the install location of the [ProductName] executable to the PATH system environment variable. This allows the [ProductName] executable to be called from any location."
-                Level="1"
-                Absent="allow"
-            >
+            <Feature Id="Environment" Title="PATH environment variable" Level="1">
                 <ComponentRef Id="Path"/>
             </Feature>
-
-            <Feature
-                Id="StartMenu"
-                Title="Start Menu Shortcut"
-                Description="Add [ProductName] shortcut in the Start Menu for quick search."
-                Level="1"
-                Absent="allow"
-            >
+            <Feature Id="StartMenu" Title="Start menu shortcut" Level="1">
                 <ComponentRef Id="StartMenuShortcut"/>
             </Feature>
-
-            <Feature
-                Id="Desktop"
-                Title="Desktop Shortcut"
-                Description="Add the [ProductName] shortcut to the Desktop for quick access."
-                Level="1"
-                Absent="allow"
-            >
+            <Feature Id="Desktop" Title="Desktop shortcut" Level="1">
                 <ComponentRef Id="DesktopShortcut"/>
             </Feature>
         </Feature>
 
-        <SetProperty Id="ARPINSTALLLOCATION" Value="[APPLICATIONFOLDER]" After="CostFinalize"/>
-
-        <Icon Id="ProductICO" SourceFile="resources\packaging\windows\graphics\vensniffer.ico"/>
+        <Icon Id="ProductICO" SourceFile="resources/packaging/windows/graphics/vensniffer.ico"/>
         <Property Id="ARPPRODUCTICON" Value="ProductICO"/>
+        <Property Id="ARPURLINFOABOUT" Value="https://github.com/M4xSec/VenSniffer"/>
+        <Property Id="WIXUI_EXITDIALOGOPTIONALTEXT" Value="Capturing packets needs the free Npcap driver. If you do not have it yet, VenSniffer shows you where to get it. Everything else works without it."/>
 
+        <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Start VenSniffer"/>
+        <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1"/>
+        <CustomAction Id="Launch" FileKey="exe0" ExeCommand="" Return="asyncNoWait"/>
 
-        <Property Id="WIXUI_EXITDIALOGOPTIONALTEXT" Value="Important: This application requires Npcap for proper functionality. If you have not installed Npcap yet, please install it now or the application will not run."/>
-        <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Open Npcap website"/>
-
-        <UI>
-            <UIRef Id="WixUI_FeatureTree"/>
-
-            <Publish
-                Dialog="ExitDialog"
-                Control="Finish"
-                Event="DoAction"
-                Value="OpenNpcapWebsite"
-            >
-                WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed
-            </Publish>
-        </UI>
-
-        <WixVariable Id="WixUILicenseRtf" Value="resources\packaging\windows\EULA.rtf"/>
-
-        <WixVariable Id="WixUIBannerBmp" Value="resources\packaging\windows\graphics\banner.bmp"/>
-        <WixVariable Id="WixUIDialogBmp" Value="resources\packaging\windows\graphics\dialog.bmp"/>
-
-        <CustomAction
-            Id="OpenNpcapWebsite"
-            ExeCommand="powershell.exe -NoLogo -NoProfile -NonInteractive -InputFormat None -ExecutionPolicy Bypass -Command &quot;&amp; {
-                Start-Process 'https://npcap.com/#download'
-            }&quot;"
-            Directory="APPLICATIONFOLDER"
-            Return="asyncNoWait"
-        />
+        <UIRef Id="WixUI_Minimal"/>
+        <UIRef Id="LaunchAtTheEnd"/>
     </Product>
+    <Fragment>
+        <UI Id="LaunchAtTheEnd">
+            <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="Launch" Order="1" Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed"/>
+        </UI>
+    </Fragment>
 </Wix>

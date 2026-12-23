@@ -9,8 +9,9 @@ use iced::{Color, color};
 use crate::gui::styles::types::palette::Palette;
 use crate::gui::styles::types::palette_extension::PaletteExtension;
 
-/// Opacity of the window background in the Glass variant.
-pub const GLASS_ALPHA: f32 = 0.65;
+/// Opacity of the window background in the Glass variant. Windows puts a grey blur behind it, which
+/// has to be darkened more to stay black
+pub const GLASS_ALPHA: f32 = if cfg!(windows) { 0.86 } else { 0.65 };
 
 const fn neon_palette(primary_alpha: f32) -> Palette {
     Palette {

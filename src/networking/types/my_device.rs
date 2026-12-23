@@ -1,5 +1,8 @@
 use pcap::{Address, Device, DeviceFlags};
 
+use crate::networking::capture_library;
+use crate::networking::types::adapter_info::friendly_name;
+
 use vensniffer_packet_parser::LinkType;
 
 /// Represents the current inspected device.
@@ -8,6 +11,8 @@ use vensniffer_packet_parser::LinkType;
 #[derive(Clone, Debug)]
 pub struct MyDevice {
     name: String,
+    /// Name the user knows it by, where that is another one
+    label: Option<String>,
     desc: Option<String>,
     addresses: Vec<Address>,
     link_type: Option<LinkType>,
@@ -15,7 +20,7 @@ pub struct MyDevice {
 
 impl MyDevice {
     pub fn to_pcap_device(&self) -> Device {
-        for device in Device::list().unwrap_or_default() {
+        for device in capture_library::devices().unwrap_or_default() {
             if device.name.eq(&self.name) {
                 return device;
             }
@@ -30,6 +35,7 @@ impl MyDevice {
 
     pub fn from_pcap_device(device: Device) -> Self {
         MyDevice {
+            label: friendly_name(&device.name),
             name: device.name,
             desc: device.desc,
             addresses: device.addresses,
@@ -39,6 +45,11 @@ impl MyDevice {
 
     pub fn get_name(&self) -> &String {
         &self.name
+    }
+
+    /// The name to show. Windows calls its devices `\Device\NPF_{...}` and adapters "Wi-Fi"
+    pub fn label(&self) -> &str {
+        self.label.as_deref().unwrap_or(&self.name)
     }
 
     pub fn get_desc(&self) -> Option<&String> {

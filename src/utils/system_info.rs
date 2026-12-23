@@ -11,7 +11,17 @@ pub enum CapturePermission {
     /// `cap_net_raw` granted with `setcap`
     Capability,
     Missing,
+    /// The capture driver of Windows is installed
+    #[cfg(windows)]
+    Npcap,
+    #[cfg(windows)]
+    NoNpcap,
     Unknown,
+}
+
+/// Folder of the user, where dialogs start
+pub fn home_dir() -> String {
+    std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default()
 }
 
 impl CapturePermission {
@@ -20,11 +30,19 @@ impl CapturePermission {
             CapturePermission::Root => "granted (running as root)",
             CapturePermission::Capability => "granted (cap_net_raw)",
             CapturePermission::Missing => "missing: run setcap (see README)",
+            #[cfg(windows)]
+            CapturePermission::Npcap => "granted (Npcap)",
+            #[cfg(windows)]
+            CapturePermission::NoNpcap => "missing: install Npcap",
             CapturePermission::Unknown => "not checked on this system",
         }
     }
 
     pub fn is_ok(self) -> bool {
+        #[cfg(windows)]
+        if self == CapturePermission::Npcap {
+            return true;
+        }
         matches!(
             self,
             CapturePermission::Root | CapturePermission::Capability
@@ -46,7 +64,76 @@ pub struct SystemInfo {
     pub capture: CapturePermission,
 }
 
+/// "Windows 10 Pro" is what the registry says on Windows 11 too: only the build tells
+#[cfg(any(windows, test))]
+fn windows_name(product: &str, build: u32) -> String {
+    if build >= 22_000 {
+        product.replacen("Windows 10", "Windows 11", 1)
+    } else {
+        product.to_string()
+    }
+}
+
+#[cfg(windows)]
 impl SystemInfo {
+    pub fn read() -> Self {
+        let nt = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE)
+            .open_subkey(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+        let value = |name: &str| {
+            nt.as_ref()
+                .ok()
+                .and_then(|k| k.get_value::<String, _>(name).ok())
+                .filter(|s| !s.is_empty())
+        };
+        let build = value("CurrentBuildNumber");
+        let number = build.as_deref().and_then(|b| b.parse().ok()).unwrap_or(0);
+        let patch = nt
+            .as_ref()
+            .ok()
+            .and_then(|k| k.get_value::<u32, _>("UBR").ok());
+        let mut adapters = vensniffer_windows::adapters();
+        adapters.retain(|a| a.up);
+        adapters.sort_by_key(|a| a.metric);
+        let mut dns: Vec<String> = Vec::new();
+        for d in adapters
+            .iter()
+            .filter(|a| !a.gateways.is_empty())
+            .flat_map(|a| &a.dns)
+        {
+            let d = d.to_string();
+            if !dns.contains(&d) {
+                dns.push(d);
+            }
+        }
+        Self {
+            hostname: std::env::var("COMPUTERNAME").ok(),
+            os: value("ProductName").map(|p| {
+                let name = windows_name(&p, number);
+                value("DisplayVersion").map_or_else(|| name.clone(), |v| format!("{name} {v}"))
+            }),
+            kernel: build
+                .map(|b| patch.map_or_else(|| format!("build {b}"), |p| format!("build {b}.{p}"))),
+            uptime_secs: Some(vensniffer_windows::uptime_ms() / 1000),
+            gateway: adapters.iter().find_map(|a| {
+                a.gateways.iter().find_map(|g| match g {
+                    std::net::IpAddr::V4(g) => Some((*g, a.name.clone())),
+                    std::net::IpAddr::V6(_) => None,
+                })
+            }),
+            dns,
+            dns_via_local_resolver: false,
+            capture: if crate::networking::capture_library::is_ready() {
+                CapturePermission::Npcap
+            } else {
+                CapturePermission::NoNpcap
+            },
+        }
+    }
+}
+
+#[cfg_attr(windows, allow(dead_code))]
+impl SystemInfo {
+    #[cfg(not(windows))]
     pub fn read() -> Self {
         Self::read_from(Path::new("/proc"), Path::new("/etc"), Path::new("/run"))
     }
@@ -215,6 +302,8 @@ eth0\t0000000A\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n";
         assert_eq!(uptime_label(1_492_000), "17d 6h");
         assert_eq!(uptime_label(3_700), "1h 1m");
         assert_eq!(uptime_label(59), "59s");
+        assert_eq!(windows_name("Windows 10 Pro", 26_100), "Windows 11 Pro");
+        assert_eq!(windows_name("Windows 10 Pro", 19_045), "Windows 10 Pro");
     }
 
     #[test]

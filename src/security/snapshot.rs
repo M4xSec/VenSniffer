@@ -150,7 +150,7 @@ impl SystemSnapshot {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(windows)))] // they look at Linux processes and rules
 #[allow(
     clippy::unwrap_used,
     clippy::similar_names,
